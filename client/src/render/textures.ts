@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { surfaceMaps, type SurfaceKind } from "./materialAtlas.js";
+import { TerrainMaterial } from './TerrainMaterial.js';
 
 /**
  * Texturas PROCEDURALES (canvas, sin descargas) para darle grano y materialidad al
@@ -289,6 +290,13 @@ function genCrackedStone(base: number): Gen {
 }
 
 type Kind = SurfaceKind;
+// Photographic luminance contains lighting as well as height: keep relief subtle,
+// especially on fine organic surfaces and at the denser ground texture scale.
+const BUMP_SCALES: Record<Kind, number> = {
+  stone: .035, wood: .025, roof: .035, thatch: .018, plaster: .012,
+  cobble: .04, cloth: .008, cracked: .045, grass: .018, earth: .025,
+  gravel: .04, lava: .035, metal: .009, leather: .012, leaves: .012, bone: .012,
+};
 const GENERATORS: Record<Kind, (base: number) => Gen> = {
   stone: genStone, wood: genWood, roof: genRoof, thatch: genThatch,
   plaster: genPlaster, cobble: genCobble, cloth: genCloth, cracked: genCrackedStone,
@@ -340,7 +348,7 @@ export interface MatOpts {
 export function texturedMaterial(kind: Kind, opts: MatOpts = {}): THREE.MeshStandardMaterial {
   const {
     color = 0x888888, repeat = [1, 1], roughness = 0.9, metalness = 0.0,
-    bumpScale = 0.06, flatShading = false, tint = 0xffffff, emissive = 0x000000, emissiveIntensity = 0,
+    bumpScale = BUMP_SCALES[kind], flatShading = false, tint = 0xffffff, emissive = 0x000000, emissiveIntensity = 0,
   } = opts;
   // Headless simulations construct world objects too; texture generation is visual only.
   if (typeof document === "undefined") return new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive, emissiveIntensity });
@@ -374,31 +382,35 @@ export function texturedMaterial(kind: Kind, opts: MatOpts = {}): THREE.MeshStan
 
 // Fábricas cómodas por material (con defaults sensatos por tipo).
 export const stoneMat = (color = 0x9a938a, repeat: [number, number] = [1, 1], flat = false) =>
-  texturedMaterial("stone", { color, repeat, roughness: 0.95, bumpScale: 0.08, flatShading: flat });
+  texturedMaterial("stone", { color, repeat, roughness: 0.95, flatShading: flat });
 export const woodMat = (color = 0x8a6a3c, repeat: [number, number] = [1, 1]) =>
-  texturedMaterial("wood", { color, repeat, roughness: 0.85, bumpScale: 0.05 });
+  texturedMaterial("wood", { color, repeat, roughness: 0.85 });
 export const roofMat = (color = 0x7a3b2b, repeat: [number, number] = [2, 2]) =>
-  texturedMaterial("roof", { color, repeat, roughness: 0.9, bumpScale: 0.06 });
+  texturedMaterial("roof", { color, repeat, roughness: 0.9 });
 export const thatchMat = (color = 0xb99850, repeat: [number, number] = [2, 2]) =>
   texturedMaterial("thatch", { color, repeat, roughness: 1.0 });
 export const plasterMat = (color = 0xc9b48c, repeat: [number, number] = [1, 1]) =>
   texturedMaterial("plaster", { color, repeat, roughness: 0.95 });
 export const cobbleMat = (color = 0x8f8676, repeat: [number, number] = [4, 4]) =>
-  texturedMaterial("cobble", { color, repeat, roughness: 0.95, bumpScale: 0.1 });
+  texturedMaterial("cobble", { color, repeat, roughness: 0.95 });
 export const clothMat = (color = 0x8a2b2b, repeat: [number, number] = [1, 1], emissive = 0x000000) =>
   texturedMaterial("cloth", { color, repeat, roughness: 0.8, emissive, emissiveIntensity: emissive ? 0.25 : 0 });
 export const crackedStoneMat = (color = 0x8a8497, repeat: [number, number] = [1, 1], flat = false) =>
-  texturedMaterial("cracked", { color, repeat, roughness: 0.98, bumpScale: 0.08, flatShading: flat });
+  texturedMaterial("cracked", { color, repeat, roughness: 0.98, flatShading: flat });
 
 export const metalMat = (color = 0xb2bdc9, repeat: [number, number] = [1, 1]) =>
-  texturedMaterial("metal", { color, repeat, metalness: 0.65, roughness: 0.52, bumpScale: 0.018 });
+  texturedMaterial("metal", { color, repeat, metalness: 0.65, roughness: 0.52 });
 export const leatherMat = (color = 0x72503b) =>
-  texturedMaterial("leather", { color, roughness: 0.85, bumpScale: 0.025 });
+  texturedMaterial("leather", { color, roughness: 0.85 });
 export const foliageMat = (color = 0x69764b, repeat: [number, number] = [2, 2]) =>
-  texturedMaterial("leaves", { color, repeat, roughness: 0.95, bumpScale: 0.035 });
+  texturedMaterial("leaves", { color, repeat, roughness: 0.95 });
 export const boneMat = (color = 0xd9cfb0) =>
-  texturedMaterial("bone", { color, roughness: 0.82, bumpScale: 0.025 });
+  texturedMaterial("bone", { color, roughness: 0.82 });
 export function terrainMat(zone: string, repeat: [number, number]): THREE.MeshStandardMaterial {
-  const kind: Kind = ({ pueblo: "grass", bosque: "earth", ruinas: "gravel", yermo: "lava", trono: "cracked", cripta: "stone", marismas: "earth", monasterio: "stone", minas: "gravel", fragua: "cracked", castillo: "stone" } as Record<string, Kind>)[zone] ?? "grass";
-  return texturedMaterial(kind, { color: zone === 'marismas' ? 0x7da58c : zone === 'minas' ? 0x6b645c : zone === 'fragua' ? 0x5a4640 : zone === 'castillo' ? 0x0b0910 : 0xbfc3b4, repeat, roughness: 1, bumpScale: 0.12 });
+  const kind: Kind = ({ pueblo: "gravel", bosque: "earth", ruinas: "gravel", yermo: "lava", trono: "cracked", cripta: "stone", marismas: "earth", monasterio: "stone", minas: "gravel", fragua: "cracked", castillo: "stone" } as Record<string, Kind>)[zone] ?? "grass";
+  // Callers describe the old nine-unit ground swatch; this brings small stones,
+  // leaves and blades of grass down to a natural scale without changing geometry.
+  const detailRepeat: [number, number] = [repeat[0] * 3, repeat[1] * 3];
+  return new TerrainMaterial().copy(texturedMaterial(kind, { color: zone === 'marismas' ? 0x7da58c : zone === 'minas' ? 0x6b645c : zone === 'fragua' ? 0x5a4640 : zone === 'castillo' ? 0x0b0910 : 0xbfc3b4,
+    tint: zone === 'pueblo' ? 0x8a8c81 : 0xffffff, repeat: detailRepeat, roughness: 1 }));
 }

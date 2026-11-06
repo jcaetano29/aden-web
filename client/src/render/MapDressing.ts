@@ -1,6 +1,6 @@
 export { dressingLayout } from "@aden/shared";
 import * as THREE from "three";
-import { ZONES, STRUCTURE_BOXES, STRUCTURE_SIZE, dressingLayout, type Zone } from "@aden/shared";
+import { ZONES, WORLD_OBJECTS, STRUCTURE_BOXES, STRUCTURE_SIZE, dressingLayout, type Zone } from "@aden/shared";
 import { woodMat, foliageMat, crackedStoneMat, stoneMat, clothMat, metalMat, texturedMaterial } from "./textures.js";
 
 
@@ -17,6 +17,7 @@ function instances(scene: THREE.Scene, name: string, geometry: THREE.BufferGeome
   mesh.name=name;mesh.castShadow=shadow;mesh.receiveShadow=true;
   mesh.userData.dressing=true;mesh.userData.noCastShadow=!shadow;
   scene.add(mesh);
+  return mesh;
 }
 
 /** Dense scenery uses batches per zone, not one draw call per decoration. */
@@ -50,10 +51,66 @@ export function addMapDressing(scene: THREE.Scene): void {
     instances(scene,`${zone.id}-undergrowth`,forest?new THREE.IcosahedronGeometry(1,0):new THREE.DodecahedronGeometry(1,0),
       forest?foliageMat(0x8b8953):stone,
       shrubs.map(p=>({x:p.x,z:p.z,y:p.scale*0.25,sx:p.scale*0.8,sy:p.scale*(forest?0.55:0.28),sz:p.scale*0.7,yaw:p.yaw})),false);
+    if (forest) groundCover(scene, zone, [...trees, ...shrubs]);
     if (!zone.safe) {
       trails(scene,zone);
       landmarks(scene,zone);
     }
+  }
+}
+
+/** A few broad tapered blades read as grass at play distance, without alpha overdraw. */
+function tuftGeometry(): THREE.BufferGeometry {
+  const vertices: number[] = [];
+  for (let blade = 0; blade < 5; blade++) {
+    const angle = blade * 2.39996, width = .13;
+    const x = Math.cos(angle), z = Math.sin(angle);
+    vertices.push(-z * width, 0, x * width, z * width, 0, -x * width,
+      x * .24, .36 + blade % 3 * .11, z * .24);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function groundCover(scene: THREE.Scene, zone: Zone, anchors: ReturnType<typeof dressingLayout>): void {
+  type Pose = { x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number };
+  const tufts: Pose[] = [], flowers: Pose[] = [];
+  const objects = WORLD_OBJECTS.filter(object => object.mapId === zone.id);
+  for (let i = 0; i < anchors.length; i++) {
+    const anchor = anchors[i];
+    for (let j = 0; j < 6; j++) {
+      const angle = anchor.yaw + j * 2.39996;
+      const radius = .5 + (j % 3) * .45;
+      const x = anchor.x + Math.cos(angle) * radius, z = anchor.z + Math.sin(angle) * radius;
+      // Keep both crossing roads, arrivals and all interaction areas visibly open.
+      if (Math.abs(x - zone.center.x) < 5 || Math.abs(z - zone.center.z) < 4.5 ||
+        Math.hypot(x - zone.spawn.x, z - zone.spawn.z) < 9 ||
+        x < zone.bounds.minX + 1 || x > zone.bounds.maxX - 1 ||
+        z < zone.bounds.minZ + 1 || z > zone.bounds.maxZ - 1 ||
+        objects.some(object => Math.hypot(x - object.x, z - object.z) < 4.5)) continue;
+      const scale = .8 + ((i * 7 + j * 3) % 11) * .06;
+      tufts.push({ x, y: .075, z, sx: scale, sy: scale, sz: scale, yaw: angle });
+      if (i % 4 === 0 && j % 2 === 0)
+        flowers.push({ x: x + .05, y: .42 * scale, z, sx: .16, sy: .1, sz: .16, yaw: angle });
+    }
+  }
+  const grass = new THREE.MeshStandardMaterial({ color: 0x879b52, roughness: .95, side: THREE.DoubleSide });
+  const batch = instances(scene, `${zone.id}-ground-tufts`, tuftGeometry(), grass, tufts, false);
+  if (batch) {
+    const color = new THREE.Color();
+    for (let i = 0; i < tufts.length; i++) {
+      color.setHSL(.19 + i % 5 * .012, .3, .65 + i % 3 * .09);
+      batch.setColorAt(i, color);
+    }
+  }
+  const blooms = instances(scene, `${zone.id}-wildflowers`, new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .85 }), flowers, false);
+  if (blooms) {
+    const color = new THREE.Color();
+    const palette = [0xe8d7a0, 0xbca2cc, 0xd5cc70];
+    for (let i = 0; i < flowers.length; i++) blooms.setColorAt(i, color.setHex(palette[i % palette.length]));
   }
 }
 

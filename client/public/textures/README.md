@@ -1,5 +1,34 @@
 # Materiales de Aden
 
+## Terrenos y acabado — 6 de noviembre de 2026
+
+`aden-terrain-atlas-v2.png` es arte original generado con ImageGen: 1254 × 1254,
+cuadrícula 2 × 2 de pasto con trébol, suelo de bosque, grava y basalto. Cada celda
+dispone de 627 × 627 píxeles de origen; el cliente prepara mapas de 512 × 512.
+La iluminación se mantiene difusa y el detalle pequeño para una superficie de
+aproximadamente tres unidades de mundo por repetición. El terreno también añade
+una variación suave de color en coordenadas de mundo para romper la uniformidad.
+
+Ambos atlas se descargan en paralelo. El nuevo reemplaza solamente los cuatro
+terrenos; si falla, se conserva el atlas original, y si tampoco está disponible,
+se utilizan las texturas procedurales. Las celdas del atlas original pueden tener
+dimensiones fraccionarias: su tamaño de imagen no necesita ser múltiplo de cuatro.
+Los mapas de rugosidad modulan suavemente la rugosidad nominal del material para
+evitar que piedra, madera y metal parezcan excesivamente pulidos. El relieve es
+moderado y sigue siendo una aproximación artística derivada del color.
+
+La luz de entorno prefiltrada se genera una vez al iniciar; añade reflejos suaves
+a los materiales existentes. No requiere descargar un HDRI ni agregar luces con
+sombras por fotograma.
+
+Prompt del nuevo atlas: cuadrícula regular 2 × 2 sin separadores ni texto;
+pasto corto natural con trébol pequeño y musgo, tierra de bosque con hojarasca
+fina y raíces pequeñas, grava de piedra gris cálida, roca volcánica oscura sin
+grietas luminosas. Vista cenital ortográfica, iluminación difusa uniforme sin
+sombras horneadas, variación orgánica y detalle coherente con un RPG medieval.
+
+## Atlas original
+
 `aden-material-atlas.png` es un atlas original generado con la herramienta integrada
 de imágenes de Codex el 20 de septiembre de 2026. No contiene recursos extraídos
 de Lineage II ni MU Online. Los modelos KayKit conservan sus licencias originales

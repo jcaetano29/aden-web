@@ -15,20 +15,31 @@
   import { Environment } from '/src/render/Environment.ts';
   import { CharacterFactory } from '/src/render/CharacterFactory.ts';
   import { CharacterView } from '/src/render/CharacterView.ts';
-  import { preloadMaterialAtlas } from '/src/render/materialAtlas.ts';
+  import { preloadMaterialAtlas, surfaceMaps } from '/src/render/materialAtlas.ts';
   import { MODEL_NAMES, MOB_MODEL_NAMES } from '/src/assets/manifest.ts';
   import { selectClip } from '/src/render/animation.ts';
+  import { ZONES, defaultAppearance } from '@aden/shared';
   await preloadMaterialAtlas();
   const renderer = new Renderer(document.querySelector('#app'));
   const environment = new Environment(renderer.scene);
   const factory = new CharacterFactory();
   await factory.preload([...MODEL_NAMES,...MOB_MODEL_NAMES.slice(0,2)]);
+  await factory.preloadHeroes();
   const characters = [...MODEL_NAMES,...MOB_MODEL_NAMES.slice(0,2)].map((name,i)=>{
     const c = factory.create(name); c.root.position.set((i-2.5)*2.3,0,8);
     renderer.scene.add(c.root); c.play(selectClip(c.clipNames,'idle') || c.clipNames[0]); return c;
   });
   const views=characters.map(c=>{const v=new CharacterView(c);v.snapTo(c.root.position.x,c.root.position.z);return v;});
-  const locations = { 'Pueblo':[0,0], 'Bosque':[300,0], 'Ruinas':[0,300], 'Yermo':[300,300], 'Trono':[600,150], 'Personajes':[0,8] };
+  const heroes=['knight','mage','barbarian','rogue','ranger'].map((name,i)=>{
+    const hero=factory.createHero(name,defaultAppearance(name,i%2?'female':'male'));
+    hero.root.position.set((i-2)*2.3,0,16);hero.play('Idle',true);renderer.scene.add(hero.root);return hero;
+  });
+  const locations = { 'Pueblo':[0,0], 'Bosque':[300,0], 'Ruinas':[0,300], 'Yermo':[300,300], 'Trono':[600,150], 'Personajes':[0,8], 'Héroes':[0,16] };
+  for(const zone of ZONES)if(!['pueblo','bosque','ruinas','yermo','trono'].includes(zone.id))locations[zone.name]=[zone.spawn.x,zone.spawn.z];
+  renderer.renderer.info.autoReset=false;
+  window.materialReview=()=>({calls:renderer.renderer.info.render.calls,triangles:renderer.renderer.info.render.triangles,textures:renderer.renderer.info.memory.textures,
+    groundIsGrass:renderer.ground.material.map?.image===surfaceMaps('grass')?.color.image,
+    groundHit:renderer.pickGround(0,0)?.toArray()});
   let location='Pueblo'; let frames=0;
   for(const name of Object.keys(locations)) {
     const b=document.createElement('button');b.textContent=name;
@@ -50,7 +61,9 @@
   let last=performance.now();
   function frame(now){
     const dt=Math.min((now-last)/1000,0.05);last=now;
-    const [x,z]=locations[location]; const close=location==='Personajes';
+    const [x,z]=locations[location]; const close=location==='Personajes'||location==='Héroes';
+    renderer.followTarget(x,z,dt);
+    heroes.forEach(hero=>{hero.root.visible=location==='Héroes';hero.mixer.update(dt);});
     renderer.camera.position.set(x,close?4:25,z+(close?12:29));renderer.camera.lookAt(x,close?1.1:0,z);
     if(demoTime!==null) {
       demoTime+=dt;
@@ -63,7 +76,7 @@
         document.body.dataset.respawn='respawned';demoTime=null;
       }
     }
-    environment.updateMood(x,z,dt);views.forEach(v=>v.update(dt));renderer.render();frames++;
+    environment.updateMood(x,z,dt);views.forEach(v=>v.update(dt));renderer.renderer.info.reset();renderer.render();frames++;
     document.querySelector('#status').textContent=location+' · Materiales del juego · '+(close?'4 clases y 2 enemigos':'Vista de escenario');
     document.body.dataset.ready='true';document.body.dataset.frames=frames;requestAnimationFrame(frame);
   }requestAnimationFrame(frame);

@@ -6,7 +6,12 @@ import { addMinesEnvironment } from './MinesEnvironment.js';
 import { addFraguaEnvironment } from './FraguaEnvironment.js';
 import { addCastilloEnvironment } from './CastilloEnvironment.js';
 import * as THREE from "three";
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addMapDressing } from "./MapDressing.js";
+import { WorldAtmosphere } from './WorldAtmosphere.js';
+import { createFortressHouse } from './FortressBuildings.js';
+import { addFortressWalls } from './FortressWalls.js';
+import { createFortressLantern, createFortressStall } from './FortressStreetProps.js';
 import { addWilderness } from './WildernessEnvironment.js';
 import { ZONES, WORLD_OBJECTS, getZone, zoneAt, TOWN, SAFE_RADIUS, distance2D, type Zone } from "@aden/shared";
 import { stoneMat, woodMat, roofMat, thatchMat, plasterMat, cobbleMat, clothMat, crackedStoneMat, terrainMat, metalMat, foliageMat, boneMat, texturedMaterial } from "./textures.js";
@@ -26,6 +31,7 @@ const SKY_ZENITH = 0x101a33;
 const SKY_HORIZON = 0x98a8b5;
 // Dirección del sol (rasante, bajo en el horizonte) → luz de hora dorada + sombras largas.
 const SUN_DIR = new THREE.Vector3(0.55, 0.42, 0.72).normalize();
+const FORTRESS_BIOME = { ...getZone('pueblo').biome, fog: 0x899ba6, fogNear: 62, fogFar: 175 };
 
 /** Intensidad del sol por zona (más oscuro cuanto más profundo/peligroso). */
 const SUN_INTENSITY: Record<string, number> = {
@@ -34,7 +40,7 @@ const SUN_INTENSITY: Record<string, number> = {
   minas: 1.0,
   fragua: 0.95,
   castillo: 0.55,
-  pueblo: 1.65,
+  pueblo: 1.4,
   bosque: 1.2,
   ruinas: 1.05,
   yermo: 1.1,
@@ -50,6 +56,8 @@ const SUN_INTENSITY: Record<string, number> = {
  * cambian suavemente al viajar de una zona a otra (updateMood). Puramente visual.
  */
 export class Environment {
+  private readonly atmosphere = new WorldAtmosphere();
+  private houseFinishes?: Record<'timber' | 'foundation' | 'insets' | 'door' | 'panes', THREE.Material>;
   /** Arena del Castillo del Caos: sus anillos cambian con la partida. */
   private castillo?: ReturnType<typeof addCastilloEnvironment>;
   private readonly hemi: THREE.HemisphereLight;
@@ -74,7 +82,7 @@ export class Environment {
 
   constructor(private readonly scene: THREE.Scene) {
     const existing = new Set(scene.children);
-    const pueblo = getZone("pueblo").biome;
+    const pueblo = FORTRESS_BIOME;
     this.addSky();
     // Luz de relleno hemisférica: cielo cálido dorado arriba, rebote tierra abajo.
     this.hemi = new THREE.HemisphereLight(0xb9d2ed, 0x403b30, 1.05);
@@ -235,8 +243,15 @@ export class Environment {
     for (const p of AUTHORED_STRUCTURES) {
       const before=this.scene.children.length;
       switch (p.kind) {
-        case 'house': this.house(p.x,p.z,p.rotation,p.color,p.roof,p.thatched,p.scale); break;
-        case 'stall': this.marketStall(p.x,p.z,p.color,p.rotation); break;
+        case 'house': {
+          if (p.mapId === 'pueblo') {
+            const { root, chimney } = createFortressHouse(p);
+            this.atmosphere.addChimney(root, chimney.x, chimney.y, chimney.z, p.mapId);
+            this.scene.add(root);
+          } else this.house(p.x,p.z,p.rotation,p.color,p.roof,p.thatched,p.scale);
+          break;
+        }
+        case 'stall': this.scene.add(createFortressStall(p.x,p.z,p.rotation,Math.abs(Math.round(p.z / 6)))); break;
         case 'fountain': this.fountain(p.x,p.z); break;
         case 'well': this.well(p.x,p.z); break;
         case 'tower': this.tower(p.x,p.z,p.height,p.color,p.broken); break;
@@ -254,14 +269,14 @@ export class Environment {
   private buildTown(): void {
     const cx = TOWN.x, cz = TOWN.z;
     const R = 42;             // radio de la muralla
-    const gateHalf = 5;       // medio ancho del portón (mira al sur, +Z, hacia el spawn)
 
     // Muralla octogonal de piedra con almenas, con un hueco para el portón al sur.
-    this.townWall();
-    this.gate(cx, cz + R, gateHalf);
+    addFortressWalls(this.scene);
 
     // Camino empedrado del portón a la plaza + faroles a los costados.
     this.road(cx, cz + R - 3, cx, cz + 8, 5);
+    this.road(cx, cz - 14, cx, cz - 30, 4.5, .035);
+    for (const side of [-1, 1]) this.road(cx, cz - 18, cx + side * 13, cz - 26, 3.2, side < 0 ? .044 : .052);
     for (let i = 0; i < 5; i++) {
       const z = cz + R - 6 - i * 7;
       this.lamp(cx - 4, z);
@@ -341,23 +356,72 @@ export class Environment {
     const roofMesh = new THREE.Mesh(roofGeo, thatched ? thatchMat(0xb99850, [2, 1]) : roofMat(roof, [3, 2]));
     roofMesh.position.y = h + 1.2 * scale; roofMesh.rotation.y = Math.PI / 4;
     g.add(roofMesh);
-    // Puerta de madera.
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 1.8 * scale, 0.2), woodMat(0x5a3d1e, [1, 2]));
-    door.position.set(0, 0.9 * scale, d / 2 + 0.01);
-    g.add(door);
-    // Ventanas iluminadas (emissive cálido → brillan en la hora dorada + bloom).
-    const winMat = new THREE.MeshStandardMaterial({ color: 0xffd98a, emissive: 0xffb347, emissiveIntensity: 0.9 });
-    for (const wx of [-w * 0.28, w * 0.28]) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.8 * scale, 0.9 * scale, 0.15), winMat);
-      win.position.set(wx, h * 0.55, d / 2 + 0.01);
-      g.add(win);
-    }
+    this.addHouseFacade(g, scale);
     // Chimenea con humo insinuado (caja de piedra).
     const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.6 * scale, 0.7), stoneMat(0x6b635a, [1, 1], true));
     chimney.position.set(w * 0.3, h + 1.6 * scale, -d * 0.2);
     g.add(chimney);
+    this.atmosphere.addChimney(g, w * .3, h + 2.42 * scale, -d * .2, zoneAt(cx, cz).id);
     g.position.set(cx, 0, cz); g.rotation.y = rot;
     this.scene.add(g);
+  }
+
+  /** Shallow surface joinery; five merged material batches replace separate door/window meshes. */
+  private addHouseFacade(house: THREE.Group, scale: number): void {
+    const finishes = this.houseFinishes ??= {
+      timber: woodMat(0x514135, [1, 2]), foundation: stoneMat(0x7a766c, [3, 1]),
+      insets: new THREE.MeshStandardMaterial({ color: 0x211f1b, roughness: 1 }),
+      door: woodMat(0x70523a, [1, 2]),
+      panes: new THREE.MeshStandardMaterial({ color: 0xb4a57d, roughness: .38, metalness: .1,
+        emissive: 0x76552a, emissiveIntensity: .18 }),
+    };
+    const parts: Record<keyof typeof finishes, THREE.BufferGeometry[]> = { timber: [], foundation: [], insets: [], door: [], panes: [] };
+    const box = (kind: keyof typeof finishes, w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const geometry = new THREE.BoxGeometry(w * scale, h * scale, d * scale);
+      geometry.translate(x * scale, y * scale, z * scale); parts[kind].push(geometry);
+    };
+    const w = STRUCTURE_SIZE.houseWidth, d = STRUCTURE_SIZE.houseDepth;
+    box('foundation', w + .08, .36, d + .08, 0, .18, 0);
+    // Corner posts sit against the plaster, and a continuous eave closes the roof seam.
+    for (const x of [-1, 1]) for (const z of [-1, 1])
+      box('timber', .18, 2.66, .18, x * (w / 2 - .045), 1.67, z * (d / 2 - .045));
+    for (const z of [-1, 1]) {
+      box('timber', w, .16, .12, 0, 2.9, z * d / 2);
+      box('timber', w, .12, .08, 0, .42, z * d / 2);
+    }
+    for (const x of [-1, 1]) {
+      box('timber', .12, .16, d, x * w / 2, 2.9, 0);
+      box('timber', .08, .12, d, x * w / 2, .42, 0);
+    }
+    // The black surround behind a narrower door reads as a recessed opening.
+    box('insets', 1.24, 1.98, .035, 0, 1.02, d / 2 + .012);
+    box('door', .96, 1.78, .045, 0, .96, d / 2 + .035);
+    for (const x of [-.61, .61]) box('timber', .14, 2.05, .13, x, 1.05, d / 2 + .03);
+    box('timber', 1.45, .2, .16, 0, 2.09, d / 2 + .025);
+    box('foundation', 1.24, .14, .18, 0, .1, d / 2);
+    for (const y of [.64, 1.36]) box('timber', .92, .085, .035, 0, y, d / 2 + .067);
+
+    const window = (x: number, z: number, side = false) => {
+      const part = (kind: keyof typeof finishes, a: number, b: number, depth: number, dx: number, dy: number) => {
+        if (side) box(kind, depth, b, a, x, 1.65 + dy, z + dx);
+        else box(kind, a, b, depth, x + dx, 1.65 + dy, z);
+      };
+      part('insets', 1.05, 1.17, .04, 0, 0);
+      part('panes', .78, .88, .055, 0, 0);
+      for (const dx of [-.52, .52]) part('timber', .13, 1.3, .14, dx, 0);
+      for (const dy of [-.59, .59]) part('timber', 1.2, .13, .16, 0, dy);
+      part('timber', .075, 1.05, .17, 0, 0);
+      part('timber', 1, .07, .17, 0, 0);
+    };
+    window(-w * .28, d / 2 + .025); window(w * .28, d / 2 + .025);
+    window(-w / 2 - .025, 0, true); window(w / 2 + .025, 0, true);
+    window(0, -d / 2 - .025);
+    for (const kind of Object.keys(parts) as Array<keyof typeof finishes>) {
+      const geometry = mergeGeometries(parts[kind])!;
+      parts[kind].forEach(part => part.dispose());
+      const mesh = new THREE.Mesh(geometry, finishes[kind]);
+      mesh.name = 'house-facade-' + kind; house.add(mesh);
+    }
   }
 
   /** Fuente de piedra central con "agua" translúcida. */
@@ -368,15 +432,16 @@ export class Environment {
     basin.position.y = 0.5; g.add(basin);
     const inner = new THREE.Mesh(
       new THREE.CylinderGeometry(2.9, 2.9, 0.4, 16),
-      new THREE.MeshStandardMaterial({ color: 0x2f7fb0, transparent: true, opacity: 0.7, roughness: 0.2, metalness: 0.1, emissive: 0x14344a, emissiveIntensity: 0.3 }),
+      new THREE.MeshPhysicalMaterial({ color: 0x537f79, transparent: true, opacity: .84, roughness: .16, metalness: .08, clearcoat: .7, clearcoatRoughness: .12 }),
     );
     inner.position.y = 0.85; inner.userData.ground = true; g.add(inner);
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 2.2, 12), stone);
     pillar.position.y = 1.6; g.add(pillar);
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 0.4, 0.5, 12), stone);
     bowl.position.y = 2.7; g.add(bowl);
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshStandardMaterial({ color: 0x9fd8f0, emissive: 0x2f7fb0, emissiveIntensity: 0.6 }));
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), new THREE.MeshStandardMaterial({ color: 0xc4e3dd, roughness: .14, metalness: .12 }));
     top.position.y = 3.2; g.add(top);
+    this.atmosphere.addFountain(g);
     g.position.set(cx, 0, cz);
     this.scene.add(g);
   }
@@ -409,16 +474,7 @@ export class Environment {
 
   /** Farol de calle: poste de madera + lámpara emissiva (glow con bloom). */
   private lamp(cx: number, cz: number): void {
-    const g = new THREE.Group();
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 3.2, 6), woodMat(0x4a3a24, [1, 3]));
-    post.position.y = 1.6; g.add(post);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.08), woodMat(0x4a3a24));
-    arm.position.set(0.25, 3.1, 0); g.add(arm);
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffe6a8, emissive: 0xffb347, emissiveIntensity: 1.4 });
-    const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), lampMat);
-    lantern.position.set(0.5, 2.95, 0); g.add(lantern);
-    g.position.set(cx, 0, cz);
-    this.scene.add(g);
+    this.scene.add(createFortressLantern(cx, cz));
   }
 
   /** Estandarte de tela colgante. */
@@ -467,14 +523,15 @@ export class Environment {
   }
 
   /** Camino de adoquín (placa fina texturizada) entre dos puntos. */
-  private road(x0: number, z0: number, x1: number, z1: number, width: number): void {
+  private road(x0: number, z0: number, x1: number, z1: number, width: number, elevation = .03): void {
     const len = Math.hypot(x1 - x0, z1 - z0);
     const geo = new THREE.PlaneGeometry(width, len);
-    const mat = cobbleMat(0x8f8676, [Math.max(1, width / 2), Math.max(2, len / 4)]);
+    const mat = texturedMaterial('cobble', { color: 0x8b8d89, tint: 0xa9afb0,
+      repeat: [Math.max(1, width / 3), Math.max(2, len / 3)], roughness: .92 });
     const road = new THREE.Mesh(geo, mat);
     road.rotation.x = -Math.PI / 2;
     road.rotation.z = -Math.atan2(x1 - x0, z1 - z0);
-    road.position.set((x0 + x1) / 2, 0.03, (z0 + z1) / 2);
+    road.position.set((x0 + x1) / 2, elevation, (z0 + z1) / 2);
     road.userData.ground = true;
     this.scene.add(road);
   }
@@ -639,11 +696,16 @@ export class Environment {
 
   // ── Pueblo: ciudad viva — plaza de adoquín, barriles/sacos/heno, árboles ─────
   private populatePueblo(z: Zone, rng: () => number): void {
-    // Plaza de ADOQUÍN alrededor de la fuente.
-    const plaza = new THREE.Mesh(
-      new THREE.CircleGeometry(SAFE_RADIUS * 1.1, 48),
-      cobbleMat(0x8f8676, [6, 6]),
-    );
+    // A worn, irregular court leaves broad approaches to the NPCs and the gate.
+    const outline = [[-12,-17],[11,-17],[14,-12],[13,-6],[16,-3],[15,6],[11,10],[9,17],[-9,17],[-12,11],[-15,6],[-14,-5],[-13,-11]];
+    const shape = new THREE.Shape(outline.map(([x,z])=>new THREE.Vector2(x,-z)));
+    const geometry = new THREE.ShapeGeometry(shape);
+    const positions = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
+    for (let i=0;i<positions.count;i++) uv.setXY(i,(positions.getX(i)+15)/31,(positions.getY(i)+17)/34);
+    const plaza = new THREE.Mesh(geometry, texturedMaterial('cobble', {
+      color: 0x8a8b83, tint: 0xa9afb0, repeat: [10,11], roughness: .9, bumpScale: .035,
+    }));
+    plaza.name = 'fortress-courtyard';
     plaza.rotation.x = -Math.PI / 2;
     // El camino entra en la plaza a y=0.03: separar los planos evita z-fighting.
     plaza.position.set(TOWN.x, 0.06, TOWN.z);
@@ -981,11 +1043,12 @@ export class Environment {
     this.sunTarget.updateMatrixWorld();
 
     const zone = zoneAt(x, z);
+    this.atmosphere.update(dt, zone.id);
     if(this.visibleMap!==zone.id) {
       this.visibleMap=zone.id;
       for(const entry of this.mapScenery)entry.object.visible=entry.mapId===zone.id;
     }
-    const b = zone.biome;
+    const b = zone.id === 'pueblo' ? FORTRESS_BIOME : zone.biome;
     const k = Math.min(1, dt * 1.5); // rapidez de transición
 
     // Viento: mece suavemente árboles y matas (dos armónicos → ráfagas irregulares).

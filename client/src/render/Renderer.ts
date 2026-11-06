@@ -6,13 +6,14 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { createEnvironmentLight } from './environmentLight.js';
 
 /** Viñeta sutil + tinte cálido en sombras: encuadra la escena, look cinematográfico. */
 const VignetteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     offset: { value: 1.08 },
-    darkness: { value: 0.72 },
+    darkness: { value: 0.32 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -27,7 +28,7 @@ const VignetteShader = {
       gl_FragColor = vec4(tex.rgb * vig, tex.a);
     }`,
 };
-import { MAP_BOUNDS } from "@aden/shared";
+import { MAP_BOUNDS, zoneAt } from "@aden/shared";
 import { smoothTowards } from "./motion.js";
 
 export class Renderer {
@@ -36,6 +37,8 @@ export class Renderer {
   readonly raycaster = new THREE.Raycaster();
   private readonly renderer: THREE.WebGLRenderer;
   private readonly ground: THREE.Mesh;
+  private readonly groundMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private groundZone = 'pueblo';
   private readonly css2dRenderer: CSS2DRenderer;
   private readonly composer: EffectComposer;
   // Base de la cámara (sin shake) que `followTarget` suaviza; el shake se suma
@@ -53,6 +56,7 @@ export class Renderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    this.scene.environment = createEnvironmentLight(this.renderer).texture;
     container.appendChild(this.renderer.domElement);
 
     // CSS2DRenderer para nameplates: capa DOM superpuesta al canvas WebGL,
@@ -89,6 +93,7 @@ export class Renderer {
       (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) / 2,
     );
     this.ground.receiveShadow = true; // el suelo recibe sombras (no las proyecta)
+    this.groundMaterials.set('pueblo', this.ground.material as THREE.MeshStandardMaterial);
     this.scene.add(this.ground);
 
     // Etapa 18: post-proceso — bloom para que emissivos (fuego, santuarios, brasas,
@@ -97,7 +102,7 @@ export class Renderer {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.38, // strength: brasas, oro, cristales y el sol florecen más
+      0.28, // restrained glow keeps texture detail and silhouettes readable
       0.6, // radius
       1.05, // threshold
     );
@@ -157,6 +162,19 @@ export class Renderer {
    * (evita drift acumulado frame a frame).
    */
   followTarget(x: number, z: number, dt: number, shakeX = 0, shakeY = 0): void {
+    // The picking plane extends beyond authored floors. Match its visible edges
+    // to the current biome so indoor maps never reveal a meadow around the room.
+    const zone = zoneAt(x, z).id;
+    if (zone !== this.groundZone) {
+      let material = this.groundMaterials.get(zone);
+      if (!material) {
+        material = terrainMat(zone, [(MAP_BOUNDS.maxX - MAP_BOUNDS.minX) / 9,
+          (MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ) / 9]);
+        this.groundMaterials.set(zone, material);
+      }
+      this.ground.material = material;
+      this.groundZone = zone;
+    }
     // Etapa 15: al warpear (salto grande), teletransportar la cámara en vez de barrer el vacío.
     if (Math.hypot(this.camBaseX - x, this.camBaseZ - (z + 22)) > 60) {
       this.camBaseX = x; this.camBaseZ = z + 22;
