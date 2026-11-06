@@ -1,6 +1,16 @@
 # Campaña inicial: niveles 1–10
 
-La campaña conserva los IDs q1–q6 y agrega seis objetivos de recuperación, interacción, exploración, jefe de mundo y mazmorra. Se entrega cada misión al Anciano Rowan en el pueblo. El final pasa a `campaign_complete`: ya no reinicia la cadena ni vuelve a dar sus recompensas.
+La campaña conserva los IDs q1–q6 y agrega seis objetivos de recuperación, interacción, exploración, jefe de mundo y mazmorra. Las misiones se entregan al Anciano Rowan, excepto las provisiones y el santuario inicial: ambas entregan sus recompensas y avanzan en el Bosque. El final pasa a `campaign_complete`: ya no reinicia la cadena ni vuelve a dar sus recompensas.
+
+## Arranque ágil (noviembre de 2026)
+
+Cada personaje nuevo recibe el arma normal de su clase ya equipada, tres pociones de vida y dos viales de maná menor. El Explorador conserva sus 100 flechas. El paquete sólo se otorga al crear un personaje sin guardado: volver a entrar no repone consumibles ni sustituye equipo. El chaleco sigue siendo premio de la primera misión y el arma Mágica +2 sigue siendo una mejora en q2.
+
+La primera misión pide cuatro exploradores, con 60 EXP por bajas y 90 al entregar: conserva sus 150 EXP totales con dos combates menos. Después de entregarla, el cofre, el santuario y los guerreros se hacen en una misma salida. El cofre entrega sus tres pociones adicionales al abrirlo; activar el santuario entrega su recompensa e inicia q2, permitiendo aprovechar la bendición allí. Se eliminan dos regresos a Rowan antes de q2. Los guardados que ya tenían uno de esos objetivos completo todavía pueden cobrarlo con Rowan.
+
+El rastreador muestra desde el principio cómo aceptar los contratos opcionales de Varek. Una vez aceptados, muestra el contador, la recompensa y cuándo volver a entregarlos. Los contratos mantienen requisitos y premios; no se aceptan automáticamente.
+
+No cambian la curva de EXP, la EXP por enemigo, las estadísticas de enemigos, las puertas de mapa ni las recompensas de las misiones posteriores. La EXP obligatoria acumulada sigue siendo 150 después de q1, 330 después del santuario, 670 después de q2 y 11280 al completar el acto.
 
 ## Recorrido y experiencia
 
@@ -12,7 +22,7 @@ Las recompensas mantienen sus valores y fuentes: chaleco de la reserva de Varek,
 
 Bram y Dorne comentan el avance desde sus tiendas. Elenya y Varek lo hacen en sus diálogos de servicio; Varek agrega consejos según la clase y las habilidades desbloqueadas al nivel actual. Al entregar una misión, el diálogo presenta también el próximo encargo que asignará el servidor. Los paneles admiten desplazamiento para leer el contenido extenso. Los cuatro NPC reconocen el final de la campaña.
 
-Esta revisión conserva los 12 IDs, objetivos, cantidades, EXP, oro, equipo, aprendizaje y guardados. Las entregas siguen siendo con Rowan. No introduce pruebas obligatorias de habilidades, cambios físicos persistentes del mundo ni nuevas ramas de misiones. El balance del arma +5 de la Cripta queda pendiente de una revisión específica.
+Se conservan los 12 IDs y el orden de campaña, la EXP obligatoria acumulada, el oro y equipo de recompensa, el aprendizaje y los guardados. La cantidad de enemigos de q1 y las dos entregas en el Bosque siguen el ajuste de arranque descrito arriba. No introduce pruebas obligatorias de habilidades, cambios físicos persistentes del mundo ni nuevas ramas de misiones. El balance del arma +5 de la Cripta queda pendiente de una revisión específica.
 
 ### Tabla de progresión
 
@@ -24,9 +34,9 @@ La columna EXP incluye la recompensa de misión y únicamente las bajas obligato
 
 | ID | Objetivo | EXP misión | EXP bajas | EXP acumulada | Nivel al entregar |
 |---|---|---:|---:|---:|---:|
-| q1 | 6 exploradores óseos en Bosque | 60 | 90 | 150 | 2 |
-| q_supplies | Recuperar cofre de provisiones, oeste del Bosque | 80 | 0 | 230 | 2 |
-| q_shrine | Activar santuario del Bosque | 100 | 0 | 330 | 2 |
+| q1 | 4 exploradores óseos en Bosque | 90 | 60 | 150 | 2 |
+| q_supplies | Recuperar cofre de provisiones; recompensa en el Bosque | 80 | 0 | 230 | 2 |
+| q_shrine | Activar santuario; recompensa en el Bosque | 100 | 0 | 330 | 2 |
 | q2 | 5 guerreros musgosos | 140 | 200 | 670 | 3 |
 | q_alpha | Vencer al Alfa de Umbra, noroeste del Bosque | 180 | 200 | 1050 | 4 |
 | q_ruins | Viajar a Ruinas de Nihil con M | 200 | 0 | 1250 | 4 |
@@ -61,9 +71,10 @@ Los 208 ítems originales del catálogo continúan definidos, incluidos los que 
 
 | Fuente | Papel y recompensas |
 |---|---|
+| Creación de personaje | Arma normal equipada, tres pociones de vida y dos de maná menor; Explorador con 100 flechas |
 | Mercader | Pociones, maná menor, antídoto, retorno y ambas municiones; básicos históricos |
 | Herrero | Armas iniciales para las cinco clases, rodela y chaleco; sin armas avanzadas ni joyas |
-| q_supplies | Tres pociones garantizadas para el recorrido |
+| q_supplies | Tres pociones adicionales al abrir el cofre, sin regresar al pueblo |
 | q2 | Arma inicial de la clase Mágica +2; mejora inmediata sin exigir nivel 7–8 a un personaje de nivel 3 |
 | Exploradores y guerreros del Bosque | Guantes y botas de los tres conjuntos iniciales |
 | Bestias y cofres del Bosque | Grebas y yelmos de esos conjuntos |

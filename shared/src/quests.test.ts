@@ -10,9 +10,22 @@ import { questReward } from './adventure.js';
 describe('campaña inicial', () => {
   it('conserva q1 y todos los IDs de personajes existentes', () => {
     expect(firstQuestId()).toBe('q1');
-    expect(getQuest('q1')).toMatchObject({ title: 'Los primeros huesos', amount: 6, rewardExp: 60, rewardGold: 25, mobTemplateId: 'skeleton_minion' });
+    expect(getQuest('q1')).toMatchObject({ title: 'Los primeros huesos', rewardGold: 25, mobTemplateId: 'skeleton_minion' });
     for (let n=1;n<=6;n++) expect(QUEST_ORDER).toContain(`q${n}`);
     expect(()=>getQuest('nope')).toThrow();
+  });
+  it('acorta la primera salida a cuatro bajas y conserva la EXP acumulada del Bosque', () => {
+    const first = getQuest('q1');
+    expect(first.amount).toBe(4);
+    let total = first.amount * getMobExp(first.mobTemplateId) + first.rewardExp;
+    expect(total).toBe(150);
+    total += getQuest('q_supplies').rewardExp + getQuest('q_shrine').rewardExp;
+    expect(total).toBe(330);
+    const warriors = getQuest('q2');
+    total += warriors.amount * getMobExp(warriors.mobTemplateId) + warriors.rewardExp;
+    expect(total).toBe(670);
+    total += getMobExp('umbra_alpha') + getQuest('q_alpha').rewardExp;
+    expect(total).toBe(1050);
   });
   it('termina sin reiniciar ni repartir nuevamente los premios', () => {
     expect(QUEST_ORDER).toHaveLength(12);

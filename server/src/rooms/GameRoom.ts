@@ -903,7 +903,7 @@ export class GameRoom extends Room<GameState> {
     // Etapa 16: interactuar con un objeto de mundo (cofre / barril / santuario).
     this.onMessage(MessageType.InteractObject, (client, msg: InteractObjectMessage) => {
       const p = this.state.players.get(client.sessionId);
-      if (!p || p.dead) return;
+      if (!p || p.dead || p.hp <= 0) return;
       const o = this.state.worldObjects.get(msg?.objectId ?? "");
       if (!o || !o.active || o.mapId !== p.mapId) return;
       if (distance2D(p.x, p.z, o.x, o.z) > OBJECT_INTERACT_RANGE) return;
@@ -917,6 +917,10 @@ export class GameRoom extends Room<GameState> {
       }
       const previousQuest = p.questId, previousProgress = p.questProgress;
       advanceQuest(p,'interact',o.id);
+      if (p.questId === previousQuest && p.questProgress > previousProgress) {
+        const quest = getQuest(p.questId);
+        if (quest.completeOnObjective && p.questProgress >= quest.amount) this.completeQuest(p, client);
+      }
       this.creditSideChains(p, 'interact', o.id, client);
       const cooling = encounterCoolFor(o.id);
       if (cooling) {
@@ -1080,22 +1084,30 @@ export class GameRoom extends Room<GameState> {
         client.send(MessageType.ItemResult, {success:false,text:`Esta misión se entrega con ${getNpc(q.returnNpcId ?? 'elder').name}.`});
         return;
       }
-      if (p.questProgress >= q.amount) {
-        this.grantExp(p, client, q.rewardExp);
-        p.gold += q.rewardGold;
-        // Etapa 21: la misión puede entregar una pieza de equipo.
-        const reward = questReward(q,p.className);
-        if (reward) {
-          // Una recompensa mejorada se entrega como un ejemplar propio de cada jugador.
-          const item = getItem(reward);
-          this.addToInventory(p, item.options ? createItemInstance(item, item.options, randomUUID()) : reward, q.rewardItemQty ?? 1);
-          this.checkAchievements(p, client.sessionId);
-        }
-        p.questId = nextQuestId(p.questId);
-        p.questProgress = 0;
-        client.send(MessageType.ItemResult,{success:true,text:`Misión completada: ${q.title}. +${q.rewardExp} EXP, +${q.rewardGold} oro${reward?`, ${getItem(reward).name}`:''}.`});
-      }
+      if (p.questProgress >= q.amount) this.completeQuest(p, client);
     } catch { /* quest desconocida: ignorar */ }
+  }
+
+  /** Recompensa única de campaña, compartida por NPCs y objetivos que se entregan en el lugar. */
+  private completeQuest(p: PlayerState, client: Client): void {
+    const q = getQuest(p.questId);
+    if (p.questProgress < q.amount) return;
+    this.grantExp(p, client, q.rewardExp);
+    p.gold += q.rewardGold;
+    const reward = questReward(q, p.className);
+    if (reward) {
+      const item = getItem(reward);
+      this.addToInventory(p, item.options ? createItemInstance(item, item.options, randomUUID()) : reward, q.rewardItemQty ?? 1);
+      this.checkAchievements(p, client.sessionId);
+    }
+    p.questId = nextQuestId(q.id);
+    p.questProgress = 0;
+    let guidance = '';
+    if (q.completeOnObjective && !isChapterComplete(p.questId)) {
+      const next = getQuest(p.questId);
+      guidance = ` ${q.done} Próximo objetivo: ${next.hint ?? next.intro}`;
+    }
+    client.send(MessageType.ItemResult, { success: true, text: `Misión completada: ${q.title}. +${q.rewardExp} EXP, +${q.rewardGold} oro${reward ? `, ${getItem(reward).name}` : ''}.${guidance}` });
   }
 
   /** Encargos opcionales: aceptar, entregar y avanzar según el registro compartido. */
@@ -2010,11 +2022,17 @@ export class GameRoom extends Room<GameState> {
     // de nivel 1 (ver guardas en saveAll y onLeave).
     this.maintainDungeonRun();
     player.loaded = true;
-    if(!save && className==='ranger') {
-      const bow=Object.values(CATALOG_ITEMS).find(i=>i.category==='arma'&&i.ammo==='arrow'&&i.tier===1);
-      const arrows=Object.values(CATALOG_ITEMS).find(i=>i.category==='municion'&&i.ammo==='arrow');
-      if(bow){this.addToInventory(player,bow.id,1);const id=[...player.inventory.keys()].find(id=>getItem(id).ref_origen===bow.ref_origen);if(id)equipItem(player,id);}
-      if(arrows)this.addToInventory(player,arrows.id,100);
+    if (!save) {
+      const weapon = getItem(dungeonReward(className));
+      this.addToInventory(player, weapon.id, 1);
+      const weaponId = [...player.inventory.keys()].find(id => getItem(id).baseId === weapon.id);
+      if (weaponId) equipItem(player, weaponId);
+      this.addToInventory(player, 'health_potion', 3);
+      this.addToInventory(player, 'aden_vial_de_niebla_menor', 2);
+      if (className === 'ranger') {
+        const arrows = Object.values(CATALOG_ITEMS).find(i => i.category === 'municion' && i.ammo === 'arrow');
+        if (arrows) this.addToInventory(player, arrows.id, 100);
+      }
       this.recomputeStats(player);
     }
 

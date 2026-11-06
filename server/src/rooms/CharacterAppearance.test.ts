@@ -15,7 +15,7 @@ describe('persistent character cosmetics over real connections',()=>{
   await vi.waitFor(()=>{expect(observer.state.players.get(client.sessionId)?.appearance.toJSON()).toMatchObject(selected);expect(client.state.players.get(client.sessionId)?.appearance.toJSON()).toMatchObject(selected);});
   await client.leave();await vi.waitFor(()=>expect((GameRoom as any).activeAccounts.has('CosmeticHero')).toBe(false));
   const login=await server.connectTo(room,{name:'CosmeticHero',password:'test123',mode:'login',className:'knight',gender:'male',appearance:defaultAppearance('knight','male')});
-  await vi.waitFor(()=>{const p=login.state.players.get(login.sessionId);expect(p?.appearance.toJSON()).toMatchObject(selected);expect(p?.className).toBe('mage');expect(p?.gender).toBe('female');expect(p?.pAtk).toBe(statsForClass('mage',1).pAtk);});
+  await vi.waitFor(()=>{const p=login.state.players.get(login.sessionId);expect(p?.appearance.toJSON()).toMatchObject(selected);expect(p?.className).toBe('mage');expect(p?.gender).toBe('female');expect(p?.pAtk).toBe(statsForClass('mage',1).pAtk + 5);});
  });
  it.each([{faceId:'missing'},{version:2}])('rejects invalid creation without taking the account name %s',async invalid=>{
   const room=await server.createRoom('game',{}) as GameRoom;await server.connectTo(room,{name:'KeepRoom'});

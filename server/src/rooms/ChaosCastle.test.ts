@@ -87,11 +87,13 @@ describe('Chaos Castle over real connections', () => {
     const ctx = await setup();
     const [a, b] = await match(ctx, [['Rojo', 15, 'g1'], ['Rojo2', 15, 'g1'], ['Testigo', 15]]); // un tercero: la partida sigue
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    a.p.pAtk = 100; // Daño controlado: el kit inicial no introduce otro redondeo al comparar la mitad.
     b.p.hp = b.p.maxHp; hit(ctx, a, b);
     const inside = b.p.maxHp - b.p.hp;
     expect(inside).toBeGreaterThan(0);
     // Mismo golpe fuera del castillo (mapa PvP, sin ser aliados): el doble.
     const out = await ctx.join('Afuera', 15, 0, 'g9'), target = await ctx.join('Blanco', 15, 0, 'g8');
+    out.p.pAtk = 100;
     out.p.mapId = target.p.mapId = 'bosque'; out.p.x = 300; out.p.z = 0; target.p.x = 301; target.p.z = 0;
     target.p.hp = target.p.maxHp; hit(ctx, out, target);
     expect(inside).toBe(Math.max(1, Math.round((target.p.maxHp - target.p.hp) * 0.5)));

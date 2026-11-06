@@ -267,7 +267,7 @@ describe("GameRoom", () => {
     expect(p.questProgress).toBe(0);
     p.x=250;p.z=40;
     c.send(MessageType.InteractObject,{objectId:'bosque_chest_1'}); await room.waitForNextPatch();
-    expect(p.questProgress).toBe(1);
+    expect(p.questId).toBe('q_shrine'); expect(p.questProgress).toBe(0);
     p.questId='q_ruins';p.questProgress=0;p.level=3;
     c.send(MessageType.WarpTo,{mapId:'ruinas'}); await room.waitForNextPatch();
     expect(p.questProgress).toBe(1);
@@ -388,9 +388,10 @@ describe("GameRoom", () => {
   it('rechaza equipo de otra clase y escudo con dos manos sin consumir objetos',async()=>{
     const room=(await colyseus.createRoom('game',{})) as GameRoom;const c=await colyseus.connectTo(room,{name:'EquipCatalog',className:'knight'});await room.waitForNextPatch();
     const p=room.state.players.get(c.sessionId)!;p.level=40;
+    const starter=p.equipment.get('weapon');
     const staff=Object.values(CATALOG_ITEMS).find(i=>i.ref_origen==='skull_staff')!;
     grantItem(p,staff.id,1);const staffId=[...p.inventory.keys()].find(k=>getItem(k).ref_origen==='skull_staff')!;
-    c.send(MessageType.EquipItem,{itemTemplateId:staffId});await room.waitForNextPatch();expect(p.inventory.has(staffId)).toBe(true);expect(p.equipment.has('weapon')).toBe(false);
+    c.send(MessageType.EquipItem,{itemTemplateId:staffId});await room.waitForNextPatch();expect(p.inventory.has(staffId)).toBe(true);expect(p.equipment.get('weapon')).toBe(starter);
     const blade=Object.values(CATALOG_ITEMS).find(i=>i.ref_origen==='giant_sword')!;
     const shield=Object.values(CATALOG_ITEMS).find(i=>i.ref_origen==='small_shield')!;
     grantItem(p,blade.id,1);grantItem(p,shield.id,1);
@@ -572,7 +573,7 @@ describe("GameRoom", () => {
     client.send(MessageType.BuyItem, { itemTemplateId: "health_potion", qty: 1 });
     await room.waitForNextPatch();
     expect(p.gold).toBe(20 - price);
-    expect(p.inventory.get("health_potion")?.qty).toBe(1);
+    expect(p.inventory.get("health_potion")?.qty).toBe(4);
   });
 
   it("no compra si no alcanza el oro (no-op)", async () => {
@@ -585,7 +586,7 @@ describe("GameRoom", () => {
     client.send(MessageType.BuyItem, { itemTemplateId: "health_potion", qty: 1 });
     await room.waitForNextPatch();
     expect(p.gold).toBe(5); // intacto
-    expect(p.inventory.get("health_potion")).toBeUndefined();
+    expect(p.inventory.get("health_potion")?.qty).toBe(3);
   });
 
   it("usa una pocion: sube el HP y descuenta del inventario (borra si queda en 0)", async () => {
@@ -593,6 +594,7 @@ describe("GameRoom", () => {
     const client = await colyseus.connectTo(room, { name: "Herido" });
     await room.waitForNextPatch();
     const p = room.state.players.get(client.sessionId)!;
+    p.inventory.delete('health_potion'); // Esta prueba verifica borrar la última unidad.
     p.x = TOWN.x; p.z = TOWN.z;
     p.gold = 20;
     client.send(MessageType.BuyItem, { itemTemplateId: "health_potion", qty: 1 });
@@ -619,7 +621,7 @@ describe("GameRoom", () => {
     client.send(MessageType.UseItem, { itemTemplateId: "health_potion" });
     await room.waitForNextPatch();
     expect(p.hp).toBe(p.maxHp);
-    expect(p.inventory.get("health_potion")?.qty).toBe(1); // no se gastó
+    expect(p.inventory.get("health_potion")?.qty).toBe(4); // no se gastó
   });
 
   it("aplica los stats de la clase elegida al entrar (mage vs knight)", async () => {
@@ -1031,7 +1033,7 @@ describe("GameRoom", () => {
       await room.waitForNextPatch();
       const p = room.state.players.get(c.sessionId)!;
       await buy(room, c, p, "worn_sword");
-      const atk0 = p.pAtk;
+      const atk0 = statsForClass('knight', p.level).pAtk;
       c.send(MessageType.EquipItem, { itemTemplateId: "worn_sword" });
       await room.waitForNextPatch();
       expect(p.equipment.get("weapon")).toBe("worn_sword");
@@ -1063,7 +1065,7 @@ describe("GameRoom", () => {
       await room.waitForNextPatch();
       const p = room.state.players.get(c.sessionId)!;
       await buy(room, c, p, "worn_sword");
-      const atk0 = p.pAtk;
+      const atk0 = statsForClass('knight', p.level).pAtk;
       c.send(MessageType.EquipItem, { itemTemplateId: "worn_sword" });
       await room.waitForNextPatch();
       c.send(MessageType.UnequipItem, { slot: "weapon" });
@@ -1082,7 +1084,7 @@ describe("GameRoom", () => {
       // iron_sword no se vende en la tienda → se inyecta directo al inventario (como un drop).
       const iron = new InventoryItemState(); iron.itemTemplateId = "iron_sword"; iron.qty = 1;
       p.inventory.set("iron_sword", iron);
-      const atk0 = p.pAtk;
+      const atk0 = statsForClass('knight', p.level).pAtk;
       c.send(MessageType.EquipItem, { itemTemplateId: "worn_sword" });
       await room.waitForNextPatch();
       c.send(MessageType.EquipItem, { itemTemplateId: "iron_sword" });
@@ -1462,7 +1464,7 @@ describe("GameRoom", () => {
       await room.waitForNextPatch();
       const restored = room.state.players.get(returned.sessionId)!;
       expect(restored.attributes).toMatchObject({ str: 2, agi: 3, vit: 4, ene: 5, statPoints: 13 });
-      expect(restored.pAtk).toBe(65); // 18 + 9×4 + 2×0,5 fuerza + 5×2 energía.
+      expect(restored.pAtk).toBe(70); // 18 + 9×4 + 2×0,5 fuerza + 5×2 energía + 5 del bastón inicial.
       expect(restored.moveSpeed).toBeCloseTo(MOVE_SPEED * 1.006);
     });
 

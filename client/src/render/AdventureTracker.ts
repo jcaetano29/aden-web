@@ -1,5 +1,5 @@
 import { cryptStory, dungeonObjective, getQuest, getZone, getWorldObject, getNpc, CRYPT_ROOMS, CRYPT_SEALS, CRYPT_BOSS } from "@aden/shared";
-import { chapterAfter, chapterForComplete, SIDE_CHAINS, sideChainStep } from '@aden/shared';
+import { chapterAfter, chapterForComplete, getTemplate, SIDE_CHAINS, sideChainStep } from '@aden/shared';
 import { BeginnerGuide, type BeginnerState } from './BeginnerGuide.js';
 
 export interface AdventureState {
@@ -68,7 +68,8 @@ export class AdventureTracker {
     this.root.style.overflowY = 'auto';
     this.root.style.pointerEvents = 'auto';
     this.root.append(this.title, this.hint, this.story); parent.appendChild(this.root);
-    this.contract.style.cssText='margin-top:10px;padding-top:8px;border-top:1px solid #655434;color:#bfc8bd;font:11px/1.5 system-ui,sans-serif';
+    this.contract.dataset.adventureContracts = '';
+    this.contract.style.cssText='margin-top:10px;padding-top:8px;border-top:1px solid #655434;color:#bfc8bd;font:11px/1.5 system-ui,sans-serif;white-space:pre-line';
     this.contract.hidden=true;this.root.appendChild(this.contract);
     this.beginner = new BeginnerGuide(this.root);
   }
@@ -79,8 +80,21 @@ export class AdventureTracker {
     if (this.hint.textContent !== guide.hint) this.hint.textContent = guide.hint;
     if (this.story.textContent !== (guide.story ?? '')) this.story.textContent = guide.story ?? '';
     this.story.hidden = !guide.story;
-    const errands = SIDE_CHAINS.filter(c => c.announce).flatMap(chain => {
+    // announce controls server dialogue, not visibility of Varek's voluntary contracts.
+    const errands = SIDE_CHAINS.filter(c => c.announce || c.id === 'varek').flatMap(chain => {
       const entry = state.sideChains?.[chain.id]; const step = entry ? sideChainStep(chain, entry.id) : undefined;
+      if (chain.id === 'varek') {
+        const offer = step ?? chain.steps[0];
+        const captain = getNpc(chain.npcId);
+        const town = getZone(captain.mapId ?? 'pueblo').name;
+        const target = offer.targetId ? getTemplate(offer.targetId).name : 'cualquier enemigo';
+        const objective = `Objetivo: ${target} · ${offer.amount} bajas.`;
+        const reward = `Recompensa: ${offer.rewardExp} EXP · ${offer.rewardGold} oro.`;
+        const guidance = entry && step
+          ? `${entry.progress}/${step.amount} · ${objective}\n${entry.progress >= step.amount ? `Listo para entregar. Volvé con ${captain.name} en ${town} y entregá el contrato para cobrar.` : 'Las bajas cuentan mientras el contrato está activo.'}`
+          : `Hablá con ${captain.name} en ${town} para aceptar el contrato antes de cazar.\n${objective}`;
+        return [`Contrato opcional · ${captain.name} · ${offer.title}\n${guidance}\n${reward}`];
+      }
       if (!entry || !step) return [];
       return [`${getNpc(chain.npcId).name} · ${step.title}\n${entry.progress >= step.amount ? `Listo para entregar. ${chain.returnHint ?? ''}` : step.intro}`];
     });

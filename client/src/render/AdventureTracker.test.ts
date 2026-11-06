@@ -35,7 +35,68 @@ describe("adventure guidance", () => {
     tracker.update({ questId: 'f_diggers', questProgress: 0, mapId: 'minas', sideChains: { tobias: { id: 't_supplies', progress: 1 }, varek: { id: 'b_forest', progress: 2 } } });
     expect(parent.textContent).toContain('Intendente Tobías · Carga perdida en el tajo');
     expect(parent.textContent).toContain('Listo para entregar');
-    expect(parent.textContent).not.toContain('Limpieza del Bosque');
+    expect(parent.textContent).toContain('Limpieza del Bosque');
+    expect(parent.textContent).toContain('2/8');
+  });
+  it.each(['', 'q1'])('discovers optional Varek contracts alongside the main objective (%s)', (questId) => {
+    const parent = document.createElement('div'); const tracker = new AdventureTracker(parent);
+    const state = { questId, questProgress: 0, mapId: 'pueblo', sideChains: {} };
+    const marker = tracker.update(state);
+    const contract = parent.querySelector<HTMLElement>('[data-adventure-contracts]')!;
+    expect(contract?.hidden).toBe(false);
+    expect(contract.textContent).toContain('opcional');
+    expect(contract.textContent).toContain('Hablá con Capitán Varek');
+    expect(contract.textContent).toContain('aceptar');
+    expect(contract.textContent).toContain('Explorador Óseo · 8 bajas');
+    expect(contract.textContent).toContain('90 EXP');
+    expect(contract.textContent).toContain('45 oro');
+    expect(parent.textContent).toContain(questId ? getQuest('q1').title : 'Tu aventura empieza aquí');
+    expect(marker?.label).toBe(questId ? undefined : 'Anciano');
+    expect(state.sideChains).toEqual({});
+    expect(contract.querySelector('button')).toBeNull();
+  });
+  it('keeps an active contract count, target and rewards visible without a delivery prompt', () => {
+    const parent = document.createElement('div'); const tracker = new AdventureTracker(parent);
+    tracker.update({ questId: 'q1', questProgress: 1, mapId: 'bosque', sideChains: { varek: { id: 'b_forest', progress: 3 } } });
+    const contract = parent.querySelector<HTMLElement>('[data-adventure-contracts]')!;
+    expect(contract?.textContent).toContain('3/8');
+    expect(contract.textContent).toContain('Explorador Óseo · 8 bajas');
+    expect(contract.textContent).toContain('90 EXP');
+    expect(contract.textContent).toContain('45 oro');
+    expect(contract.textContent).not.toContain('Listo para entregar');
+    expect(contract.textContent).not.toContain('aceptar');
+    expect(parent.textContent).toContain(getQuest('q1').title);
+  });
+  it('replaces contract progress with a ready reminder and clears it for the next optional offer', () => {
+    const parent = document.createElement('div'); const tracker = new AdventureTracker(parent);
+    const state = { questId: 'q2', questProgress: 0, mapId: 'bosque' };
+    tracker.update({ ...state, sideChains: { varek: { id: 'b_forest', progress: 8 } } });
+    const contract = parent.querySelector<HTMLElement>('[data-adventure-contracts]')!;
+    expect(contract?.textContent).toContain('8/8');
+    expect(contract.textContent).toContain('Listo para entregar');
+    expect(contract.textContent).toContain('Volvé con Capitán Varek en Pueblo');
+    expect(contract.textContent).toContain('90 EXP');
+    expect(contract.textContent).toContain('45 oro');
+    tracker.update({ ...state, sideChains: {} });
+    expect(contract.textContent).toContain('aceptar');
+    expect(contract.textContent).not.toContain('Listo para entregar');
+    expect(contract.textContent).not.toContain('8/8');
+  });
+  it('supports open hunts and preserves the other side chains during Varek progress', () => {
+    const parent = document.createElement('div'); const tracker = new AdventureTracker(parent);
+    tracker.update({ questId: 'f_diggers', questProgress: 0, mapId: 'minas', sideChains: {
+      varek: { id: 'b_hunt', progress: 4 }, tobias: { id: 't_diary', progress: 0 },
+      halden: { id: 'h_imps', progress: 8 }, boren: { id: 'veil_contracts_complete', progress: 0 },
+    } });
+    const contract = parent.querySelector<HTMLElement>('[data-adventure-contracts]')!;
+    expect(contract?.textContent).toContain('4/15');
+    expect(contract.textContent).toContain('cualquier enemigo');
+    expect(contract.textContent).toContain('260 EXP');
+    expect(contract.textContent).toContain('120 oro');
+    expect(contract.textContent).toContain('El diario del minero');
+    expect(contract.textContent).toContain('Chispas que no debí encender');
+    expect(contract.textContent).toContain('Volvé con Halden');
+    expect(contract.textContent).not.toContain('Intendente Boren');
   });
   it("does not show unknown quest for campaign completion", () => {
     const parent = document.createElement("div"); const tracker = new AdventureTracker(parent);

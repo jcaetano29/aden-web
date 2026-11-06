@@ -73,7 +73,8 @@ describe('Mines campaign over real connections', () => {
     defeat('halden', 'halden'); await talk(); expect(p.questId).toBe(MINES_COMPLETE);
     expect(owns(p, 'black_iron_fang')).toBe(true);
     const gold = p.gold;
-    c.send(MessageType.InteractNpc, { npcId: 'brenna' }); await room.waitForNextPatch();
+    c.send(MessageType.InteractNpc, { npcId: 'brenna' });
+    await vi.waitFor(() => expect(p.questId).toBe('f_caldera'));
     // Volver a hablarle no repite el pago: ofrece el capítulo siguiente (la Fragua).
     expect(p.gold).toBe(gold); expect(p.questId).toBe('f_caldera');
   });
