@@ -13,7 +13,14 @@ export const MODEL_HEIGHTS: Record<string, number> = {
   InfernalDemon: 3.4, DeathWraith: 2.8, AncientDrake: 4.2,
 };
 
+/** Criaturas esculpidas sobre el esqueleto de los héroes (scripts/monsters). */
+export const SCULPTED_MODELS: Readonly<Record<string, string>> = {
+  DreadStalker: "stalker", DreadKnight: "knight", OrcBrute: "orc", ForestTroll: "troll",
+  BoneWarden: "warden", InfernalDemon: "demon", DeathWraith: "wraith",
+};
+
 export function modelUrl(name: string): string {
+  if (SCULPTED_MODELS[name]) return `/models/monsters/${SCULPTED_MODELS[name]}.glb`;
   const base = name.replace(/_Female$/, '');
   return `/models/${base === "Ranger" ? "Rogue" : base}.glb`;
 }

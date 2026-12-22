@@ -12,11 +12,18 @@ const ROLES: Record<string, string> = {
   ranger: 'Ataque a distancia. Dominio del terreno.',
 };
 const GLYPHS: Record<string, string> = { knight: '♜', mage: '✧', barbarian: '⚔', rogue: '◆', ranger: '➶' };
+const CLASS_STORIES: Record<string, { role: string; story: string; strength: string }> = {
+  knight: { role: 'La primera línea', story: 'Donde otros retroceden, vos levantás el escudo. Resistís el golpe, protegés a tu grupo y abrís el camino hacia el próximo jefe.', strength: 'Defensa y combate cercano' },
+  mage: { role: 'El poder de lo arcano', story: 'Convertí la magia en tu ventaja. Combiná fuego, escarcha y control para dominar a tus enemigos antes de que lleguen a vos.', strength: 'Magia y control del combate' },
+  barbarian: { role: 'La fuerza desatada', story: 'Entrá de lleno en la pelea. Tu fuerza marca el ritmo de cada encuentro y convierte el combate cercano en tu territorio.', strength: 'Fuerza y presión cuerpo a cuerpo' },
+  rogue: { role: 'El filo de las sombras', story: 'Buscá la oportunidad y atacá con precisión. Cada movimiento te acerca al momento de atravesar la defensa enemiga.', strength: 'Velocidad y precisión' },
+  ranger: { role: 'El horizonte es tuyo', story: 'Elegí la distancia, encontrá tu objetivo y soltá la flecha. El terreno es tu aliado cuando sabés dónde dar el próximo paso.', strength: 'Arco y combate a distancia' },
+};
 export type LoginMode = 'login' | 'create';
 export interface LoginResult { name: string; className: string; password: string; mode: LoginMode; gender: CharacterGender; appearance?:CharacterAppearanceV1 }
 
 export type CharacterPreview=Pick<HeroPreview,'show'|'rotate'|'zoom'|'focus'|'setVisible'|'dispose'>;
-export interface ClassSelectOptions {loadAssets?:()=>Promise<void>;createPreview?:(host:HTMLElement,factory:CharacterFactory)=>CharacterPreview}
+export interface ClassSelectOptions {loadAssets?:()=>Promise<void>;createPreview?:(host:HTMLElement,factory:CharacterFactory)=>CharacterPreview;onSupport?:()=>void}
 export class ClassSelect {
   private readonly root = document.createElement('div');
   private resolver: ((v: LoginResult) => void) | null = null;
@@ -38,19 +45,22 @@ export class ClassSelect {
   private assetsResolved!:()=>void;
   readonly ready=new Promise<void>(resolve=>{this.assetsResolved=resolve;});
   private focusTimer?: ReturnType<typeof setTimeout>;
+  private readonly stage: HTMLElement;
+  private previewObserver?: IntersectionObserver;
+  private stageVisible = true;
 
   constructor(parent: HTMLElement = document.body, private readonly factory?:CharacterFactory, private readonly options:ClassSelectOptions={}) {
     this.root.className = 'character-select aden-scroll';
     this.root.hidden = true;
     this.root.innerHTML = `
-      <header class="character-brand"><div><h1>ADEN</h1><p>El asedio de Aden</p></div><span>Un mundo compartido. Tu propia historia.</span><button type="button" data-open-controls>Cómo jugar</button></header>
+      <header class="character-brand"><div class="character-wordmark"><span aria-hidden="true">♜</span><div><h1>ADEN</h1><p>El asedio de Aden</p></div></div><nav aria-label="Descubrí el juego"><button type="button" data-open-classes>Las clases</button><button type="button" data-open-controls>Cómo jugar</button><button type="button" data-open-support>Apoyar Aden</button></nav></header>
       <div class="character-layout">
         <section class="character-welcome" aria-label="Descubrí Aden">
-          <p class="character-world-note">Rol multijugador en tu navegador</p>
-          <h2>Un reino en sombras.<br>Una historia por escribir.</h2>
-          <p class="character-welcome-copy">Más allá del pueblo, los bosques guardan secretos y los muertos aún obedecen a su rey. Elegí tu camino, encontrá aliados y rompé la maldición de Nihil.</p>
-          <button type="button" class="character-start">Comenzá tu aventura <span aria-hidden="true">↗</span></button>
-          <p class="character-first-steps">Tu primera aventura, paso a paso.<br><span>Rowan te espera en la plaza. La guía te acompaña desde el primer clic.</span></p>
+          <p class="character-world-note"><span aria-hidden="true"></span> RPG multijugador · Gratis en tu navegador</p>
+          <h2>Un reino en sombras.<br>Tu leyenda empieza acá.</h2>
+          <p class="character-welcome-copy">El bosque guarda secretos. Las criptas, tesoros. <br>Y al otro lado de la oscuridad, tu próximo desafío. <br>Elegí tu clase y enfrentá la maldición de Nihil.</p>
+          <div class="character-hero-actions"><button type="button" class="character-start">Comenzá tu aventura <span aria-hidden="true">⚔</span></button><button type="button" class="character-explore" data-open-classes>Descubrí tu clase</button></div>
+          <p class="character-first-steps">Sin descargar. Sin pagar para empezar.<span>Para computadora, con mouse y teclado. Rowan te guía en tu primera misión.</span></p>
         </section>
         <section class="character-creation" aria-label="Diseño del personaje">
           <div class="character-stage"><div class="character-canvas"></div>
@@ -80,10 +90,16 @@ export class ClassSelect {
         </form>
       </div>
       <section class="character-discover" aria-label="Tu aventura en Aden">
-        <article><span aria-hidden="true">⚔</span><div><h3>Cinco formas de luchar</h3><p>De la espada a la magia. Elegí una clase y hacé tuyo cada combate.</p></div></article>
-        <article><span aria-hidden="true">♜</span><div><h3>Un mundo por descubrir</h3><p>Seguí las misiones desde Umbra hasta las criptas y el trono de Nihil.</p></div></article>
-        <article><span aria-hidden="true">✧</span><div><h3>Mejor en compañía</h3><p>Formá un grupo, intercambiá equipo y enfrentá los peligros con aliados.</p></div></article>
+        <article><span aria-hidden="true">⚔</span><div><h3>Un combate más. Un hallazgo más.</h3><p>Dominá tus habilidades, encontrá equipo y preparate para enfrentar a los jefes.</p></div></article>
+        <article><span aria-hidden="true">♜</span><div><h3>Más allá de las murallas</h3><p>Del bosque de Umbra a las criptas. Una campaña que te lleva cada vez más lejos.</p></div></article>
+        <article><span aria-hidden="true">✧</span><div><h3>Las mejores historias se comparten</h3><p>Reuní a tu grupo, combiná habilidades e intercambiá ese equipo que le falta a un aliado.</p></div></article>
       </section>
+      <section class="character-showcase" aria-labelledby="character-showcase-heading">
+        <div class="character-showcase-heading"><div><p>Cinco clases. Tu forma de jugar.</p><h2 id="character-showcase-heading">Encontrá tu lugar en Aden.</h2></div><span>Personajes reales del juego<br>Giralo para verlo desde otro ángulo</span></div>
+        <div class="character-showcase-classes" role="group" aria-label="Explorar las clases"></div>
+        <div class="character-showcase-body"><div class="character-showcase-story" aria-live="polite"><p data-class-role></p><h3 data-class-name></h3><p data-class-story></p><div class="character-class-strength"><span aria-hidden="true">◇</span><span data-class-strength></span></div><button type="button" class="character-showcase-play">Crear mi personaje</button></div><div class="character-showcase-preview"></div><div class="character-showcase-note"><span aria-hidden="true">✦</span><p>Tu clase es el comienzo.<br>Tu aventura la escribís vos.</p></div></div>
+      </section>
+      <section class="character-support-callout"><div><h2>Un mundo al que vale la pena volver.</h2><p>Jugá gratis. Y si Aden se convierte en tu lugar, podés ayudar a que siga creciendo con un aporte voluntario.</p></div><button type="button" data-open-support>Conocé cómo apoyar</button></section>
       <details class="character-guide">
         <summary id="character-guide-title">Tu primer viaje a Aden <span>Ver controles y consejos</span></summary>
         <h2>Cómo jugar</h2>
@@ -127,9 +143,10 @@ export class ClassSelect {
         </div>
         <p class="character-guide-tip"><strong>Tu primera misión:</strong> al entrar, hablá con el Anciano del pueblo para comenzar la aventura.</p>
       </details>
-      <footer class="character-footer">Aden <span>El asedio de Aden</span><span>La aventura empieza con un primer paso.</span></footer>`;
+      <footer class="character-footer">Aden <span>El asedio de Aden</span><span>Una aventura compartida, desde tu navegador.</span></footer>`;
     this.creation = this.root.querySelector('.character-creation')!;
     this.caption = this.root.querySelector('.character-caption')!;
+    this.stage = this.root.querySelector('.character-stage')!;
     this.nameInput = this.root.querySelector('input[type="text"]')!;
     this.passwordInput = this.root.querySelector('input[type="password"]')!;
     this.errorDiv = this.root.querySelector('.character-error')!;
@@ -143,6 +160,11 @@ export class ClassSelect {
       button.addEventListener('click', () => { this.selected = id; this.customizer.setClass(id);this.refreshAppearance(); });
       this.cards.set(id, button);
       this.root.querySelector('.character-classes')!.append(button);
+      const discover = document.createElement('button');
+      discover.type = 'button'; discover.dataset.previewClass = id;
+      discover.innerHTML = `<span aria-hidden="true">${GLYPHS[id]}</span><strong>${CLASSES[id].name}</strong>`;
+      discover.addEventListener('click', () => { this.selected = id; this.customizer.setClass(id); this.refreshAppearance(); });
+      this.root.querySelector('.character-showcase-classes')!.append(discover);
     }
     this.root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(button => {
       button.addEventListener('click', () => this.setMode(button.dataset.mode as LoginMode));
@@ -151,6 +173,15 @@ export class ClassSelect {
       this.setMode('create'); this.root.scrollTo?.({ top: 0 });
       this.root.querySelector<HTMLButtonElement>('[data-mode="create"]')!.focus();
     });
+    this.root.querySelector('.character-showcase-play')!.addEventListener('click', () => {
+      this.setMode('create'); this.root.scrollTo?.({ top: 0 }); this.nameInput.focus({ preventScroll: true });
+    });
+    this.root.querySelectorAll('[data-open-classes]').forEach(button => button.addEventListener('click', () => {
+      this.setMode('login');
+      this.root.querySelector('.character-showcase')!.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+      this.root.querySelector<HTMLButtonElement>(`[data-preview-class="${this.selected}"]`)!.focus({ preventScroll: true });
+    }));
+    this.root.querySelectorAll('[data-open-support]').forEach(button => button.addEventListener('click', () => this.options.onSupport?.()));
     this.root.querySelector('[data-open-controls]')!.addEventListener('click', () => {
       const guide = this.root.querySelector<HTMLDetailsElement>('.character-guide')!;
       guide.open = true; guide.scrollIntoView?.({ block: 'start' });
@@ -163,6 +194,13 @@ export class ClassSelect {
     this.nameInput.addEventListener('input', () => this.refreshButton());
     this.passwordInput.addEventListener('input', () => this.refreshButton());
     parent.append(this.root);
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.previewObserver = new IntersectionObserver(entries => {
+        this.stageVisible = entries.some(entry => entry.isIntersecting);
+        this.preview?.setVisible(this.stageVisible && !this.root.hidden);
+      });
+      this.previewObserver.observe(this.stage);
+    }
     this.root.querySelectorAll<HTMLButtonElement>('.character-rotate button').forEach((button, i) => {
       button.addEventListener('click', () => this.preview?.rotate(i === 0 ? -Math.PI / 4 : Math.PI / 4));
     });
@@ -176,13 +214,17 @@ export class ClassSelect {
     this.root.dataset.mode = mode;
     this.root.querySelector<HTMLElement>('.character-welcome')!.hidden = mode === 'create';
     this.root.querySelector<HTMLElement>('.character-discover')!.hidden = mode === 'create';
+    this.root.querySelector<HTMLElement>('.character-showcase')!.hidden = mode === 'create';
+    this.root.querySelector<HTMLElement>('.character-support-callout')!.hidden = mode === 'create';
+    if (mode === 'create') this.creation.prepend(this.stage);
+    else this.root.querySelector('.character-showcase-preview')!.append(this.stage);
     this.root.querySelector('.character-form-heading h2')!.textContent = mode === 'create' ? 'Tu historia empieza acá' : 'Volvé a tu aventura';
     this.root.querySelector('.character-form-heading p')!.textContent = mode === 'create' ? 'Elegí tu clase, personalizá tu héroe y dale un nombre.' : 'Tu personaje y su próximo destino te esperan.';
     this.creation.hidden = mode !== 'create';
     this.root.querySelector<HTMLElement>('.character-class-picker')!.hidden = mode !== 'create';
     this.root.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-selected', String((button as HTMLElement).dataset.mode === mode)));
     this.passwordInput.autocomplete = mode === 'create' ? 'new-password' : 'current-password';
-    this.preview?.setVisible(mode === 'create' && !this.root.hidden);
+    this.preview?.setVisible(this.stageVisible && !this.root.hidden);
     this.errorDiv.textContent = ''; this.refreshButton();
   }
 
@@ -192,6 +234,14 @@ export class ClassSelect {
       button.querySelector('strong')!.textContent = this.gender === 'female' ? feminineClassName(id, CLASSES[id].name) : CLASSES[id].name;
     }
     this.caption.textContent = this.cards.get(this.selected)!.querySelector('strong')!.textContent;
+    const story = CLASS_STORIES[this.selected];
+    this.root.querySelector('[data-class-role]')!.textContent = story.role;
+    this.root.querySelector('[data-class-name]')!.textContent = this.caption.textContent;
+    this.root.querySelector('[data-class-story]')!.textContent = story.story;
+    this.root.querySelector('[data-class-strength]')!.textContent = story.strength;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-preview-class]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.previewClass === this.selected));
+    });
     if(this.assetsReady&&this.preview){try{this.preview.show(this.selected,this.customizer.value);}catch(error){this.assetsReady=false;this.assetStatus.textContent='No se pudo mostrar el personaje. Reintentá la carga.';this.retry.hidden=false;}}
     this.refreshButton();
   }
@@ -212,9 +262,18 @@ export class ClassSelect {
   async create(errorMsg = ''): Promise<LoginResult> {
     return new Promise(resolve => {
       this.resolver = resolve; this.errorDiv.textContent = errorMsg; this.passwordInput.value = '';
-      this.root.hidden = false; this.preview?.setVisible(this.mode === 'create'); this.refreshButton();
+      this.root.hidden = false; this.preview?.setVisible(this.stageVisible); this.refreshButton();
       clearTimeout(this.focusTimer);
-      this.focusTimer = setTimeout(() => (this.nameInput.value ? this.passwordInput : this.nameInput).focus({ preventScroll: true }), 50);
+      // The first visit belongs to discovery; only an entry error needs to move
+      // focus back to credentials. Never interrupt an action already in progress.
+      if (errorMsg) {
+        const previousFocus = document.activeElement;
+        this.focusTimer = setTimeout(() => {
+          if (!this.root.hidden && document.activeElement === previousFocus) {
+            (this.nameInput.value ? this.passwordInput : this.nameInput).focus({ preventScroll: true });
+          }
+        }, 50);
+      }
     });
   }
 
@@ -225,9 +284,9 @@ export class ClassSelect {
       await (this.options.loadAssets?.()??this.factory.preloadHeroes());if(this.removed)return;
       if(!this.preview)this.preview=(this.options.createPreview??((host,factory)=>new HeroPreview(host,factory)))(this.root.querySelector('.character-canvas')!,this.factory);
       this.assetsReady=true;this.refreshAppearance();if(!this.assetsReady)throw Error(this.assetStatus.textContent??'Error de vista previa');
-      this.preview.setVisible(this.mode==='create'&&!this.root.hidden);this.assetStatus.textContent='Personajes listos';this.retry.hidden=true;this.assetsResolved();
+      this.preview.setVisible(this.stageVisible&&!this.root.hidden);this.assetStatus.textContent='Personajes listos';this.retry.hidden=true;this.assetsResolved();
     }catch(error){if(this.removed)return;this.assetsReady=false;this.assetStatus.textContent='No se pudieron cargar los personajes. Revisá la conexión y reintentá.';this.retry.hidden=false;}
     finally{this.loading=false;if(!this.removed)this.refreshButton();}
   }
-  remove() {this.removed=true;this.customizer.dispose(); clearTimeout(this.focusTimer); this.preview?.dispose(); this.root.remove(); }
+  remove() {this.removed=true;this.previewObserver?.disconnect();this.customizer.dispose(); clearTimeout(this.focusTimer); this.preview?.dispose(); this.root.remove(); }
 }

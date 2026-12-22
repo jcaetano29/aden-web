@@ -1,6 +1,7 @@
 import {appearanceFromSave,appearanceKey,type CharacterAppearanceV1} from '@aden/shared';
 import * as THREE from "three";
 import { CharacterFactory } from "./CharacterFactory.js";
+import { MonsterMaterial } from "./MonsterMaterial.js";
 import { CharacterView, type ServerState } from "./CharacterView.js";
 import { Nameplates } from "./Nameplates.js";
 import { HealthBar } from "./HealthBar.js";
@@ -26,10 +27,15 @@ function nameplateText(name: string, guildTag?: string): string {
  * modelo base). Cada canal de color se multiplica por el tinte.
  */
 function applyTint(root: THREE.Object3D, tint: number): void {
+  // Los dragones ya traen una paleta por criatura.
+  if (root.userData.ownPalette) return;
   const c = new THREE.Color(tint);
+  // Las criaturas esculpidas tienen valores realistas: el tinte cambia el matiz sin
+  // oscurecerlas (los valores originales eran para modelos mucho más claros).
+  const hue = c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b, .001)).lerp(new THREE.Color(0xffffff), .5);
   const tintOne = (m: THREE.Material): THREE.Material => {
     const cloned = m.clone() as THREE.MeshStandardMaterial;
-    if (cloned.color) cloned.color.multiply(c);
+    if (cloned.color) cloned.color.multiply(cloned instanceof MonsterMaterial ? hue : c);
     return cloned;
   };
   root.traverse((o) => {

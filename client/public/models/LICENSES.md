@@ -8,7 +8,14 @@
 - Originales: Warrior, Wizard, Monk y Rogue respectivamente.
 - Uso: modelos riggeados y animados, convertidos a GLB con scripts/import-quaternius.cjs.
 
-## Enemigos: Quaternius Ultimate Monsters
+## Enemigos esculpidos (los que usa el juego)
+- Archivos: `monsters/*.glb` (stalker, knight, orc, troll, warden, demon, wraith).
+- Geometría, colores y pesos: originales del proyecto, generados por `scripts/monsters/creatures.py` (campos de distancia → malla).
+- Esqueleto y animaciones: los de los héroes modulares, Quaternius CC0 1.0 (ver más abajo).
+- Regenerar: `pip install numpy scipy scikit-image fast-simplification` y `python3 scripts/monsters/creatures.py [nombre…]`.
+- Los dracos se construyen en `client/src/render/DragonBoss.ts` con una paleta por criatura.
+
+## Enemigos: Quaternius Ultimate Monsters (reemplazados, ya no se cargan salvo AncientDrake como respaldo)
 - Autor: Quaternius
 - Licencia: CC0 1.0
 - Fuente: https://quaternius.com/packs/ultimatemonsters.html

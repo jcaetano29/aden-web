@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { surfaceMaps, type SurfaceKind } from "./materialAtlas.js";
-import { TerrainMaterial } from './TerrainMaterial.js';
+import { TerrainMaterial, type TerrainFinish } from './TerrainMaterial.js';
+import { StoneMaterial } from './StoneMaterial.js';
 
 /**
  * Texturas PROCEDURALES (canvas, sin descargas) para darle grano y materialidad al
@@ -377,6 +378,13 @@ export function texturedMaterial(kind: Kind, opts: MatOpts = {}): THREE.MeshStan
     mat.bumpMap = bump;
     mat.bumpScale = bumpScale;
   }
+  if (atlas && (kind === "stone" || kind === "cracked")) {
+    const stone = new StoneMaterial().copy(mat);
+    // El triplanar trae su propio relieve; no hace falta el bump con UV.
+    stone.bumpMap = null;
+    stone.userData.stone = { kind, size: kind === "stone" ? 3 : 4.2, moss: kind === "cracked" ? .5 : .25 };
+    return stone;
+  }
   return mat;
 }
 
@@ -406,11 +414,72 @@ export const foliageMat = (color = 0x69764b, repeat: [number, number] = [2, 2]) 
   texturedMaterial("leaves", { color, repeat, roughness: 0.95 });
 export const boneMat = (color = 0xd9cfb0) =>
   texturedMaterial("bone", { color, roughness: 0.82 });
+/** Receta de suelo por zona: qué hay debajo, qué crece encima y de qué color. */
+export const TERRAIN_FINISH: Record<string, TerrainFinish> = {
+  pueblo: { base: "earth", over: "grass", cover: .62, size: 5, baseTint: [1.9, 1.75, 1.6], overTint: [.9, .82, 1.3], relief: .2 },
+  bosque: { base: "earth", over: "grass", cover: .6, size: 5.5, baseTint: [1.7, 1.55, 1.35], overTint: [.72, .82, 1], relief: .24 },
+  ruinas: { base: "gravel", over: "grass", cover: .42, size: 6, baseTint: [.86, .82, .92], overTint: [1.05, .78, 1.5], relief: .26 },
+  yermo: { base: "lava", over: "gravel", cover: .36, size: 7, baseTint: [1.75, 1.6, 1.55], overTint: [.6, .54, .5], relief: .34 },
+  trono: { base: "lava", over: "cobble", cover: .4, size: 7, baseTint: [1.8, 1.72, 1.9], overTint: [.5, .47, .55], relief: .34, wet: .5 },
+  marismas: { base: "earth", over: "grass", cover: .5, size: 5.5, baseTint: [1.35, 1.45, 1.35], overTint: [.7, .76, 1.3], relief: .24, wet: .9 },
+  monasterio: { base: "cobble", over: "grass", cover: .42, size: 5, baseTint: [.8, .79, .74], overTint: [.85, .85, 1.2], relief: .24 },
+  minas: { base: "gravel", over: "earth", cover: .45, size: 6, baseTint: [.66, .64, .62], overTint: [1.35, 1.35, 1.4], relief: .28, wet: .35 },
+  fragua: { base: "lava", over: "gravel", cover: .3, size: 7, baseTint: [1.8, 1.7, 1.65], overTint: [.5, .45, .43], relief: .36 },
+  cripta: { base: "stone", over: "gravel", cover: .24, size: 6, baseTint: [.68, .68, .72], overTint: [.42, .41, .46], relief: .22, wet: .7 },
+  castillo: { base: "stone", over: "cracked", cover: .3, size: 7, baseTint: [.5, .48, .53], overTint: [.52, .48, .56], relief: .24, wet: .5 },
+};
+
+function finishTerrain(kind: Kind, finish: TerrainFinish, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const material = new TerrainMaterial().copy(texturedMaterial(kind, { color: 0xffffff, repeat, roughness: 1 }));
+  material.color.set(0xffffff);
+  material.userData.terrain = finish;
+  return material;
+}
+
 export function terrainMat(zone: string, repeat: [number, number]): THREE.MeshStandardMaterial {
-  const kind: Kind = ({ pueblo: "gravel", bosque: "earth", ruinas: "gravel", yermo: "lava", trono: "cracked", cripta: "stone", marismas: "earth", monasterio: "stone", minas: "gravel", fragua: "cracked", castillo: "stone" } as Record<string, Kind>)[zone] ?? "grass";
+  const finish = TERRAIN_FINISH[zone] ?? { base: "grass" };
   // Callers describe the old nine-unit ground swatch; this brings small stones,
   // leaves and blades of grass down to a natural scale without changing geometry.
-  const detailRepeat: [number, number] = [repeat[0] * 3, repeat[1] * 3];
-  return new TerrainMaterial().copy(texturedMaterial(kind, { color: zone === 'marismas' ? 0x7da58c : zone === 'minas' ? 0x6b645c : zone === 'fragua' ? 0x5a4640 : zone === 'castillo' ? 0x0b0910 : 0xbfc3b4,
-    tint: zone === 'pueblo' ? 0x8a8c81 : 0xffffff, repeat: detailRepeat, roughness: 1 }));
+  return finishTerrain(finish.base, finish, [repeat[0] * 3, repeat[1] * 3]);
+}
+
+/** Camino o plaza: empedrado gastado cuyos bordes se pierden en el suelo. */
+export function pathMat(kind: "cobble" | "gravel" | "earth" | "stone", tint: [number, number, number] = [1, 1, 1], over: SurfaceKind = "earth", wet = 0): THREE.MeshStandardMaterial {
+  return finishTerrain(kind, { base: kind, over, cover: over === "grass" ? .12 : .16, size: kind === "cobble" ? 4.4 : 5, baseTint: tint,
+    overTint: over === "grass" ? [.8, .82, 1.1] : [1.5, 1.4, 1.3], relief: kind === "cobble" ? .3 : .2, wet }, [1, 1]);
+}
+
+const edgeMasks = new Map<string, THREE.CanvasTexture>();
+/** Máscara de borde en UV 0–1. `both` desgasta también los extremos. */
+export function wearEdges(material: THREE.MeshStandardMaterial, elevation: number, axis: "x" | "y" | "both" = "x",
+  outline?: ReadonlyArray<readonly [number, number]>): number {
+  if (typeof document === "undefined") return 0;
+  const key = outline ? "" : axis;
+  let mask = key ? edgeMasks.get(key) : undefined;
+  if (!mask) {
+    const { cv, ctx } = canvas(outline ? 256 : 64);
+    const size = cv.width;
+    if (outline) {
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, size, size);
+      ctx.filter = "blur(7px)"; ctx.fillStyle = "#fff"; ctx.beginPath();
+      outline.forEach(([u, v], i) => i ? ctx.lineTo(u * size, (1 - v) * size) : ctx.moveTo(u * size, (1 - v) * size));
+      ctx.fill();
+    } else {
+      const image = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const ex = Math.min(x, size - 1 - x) / size, ey = Math.min(y, size - 1 - y) / size;
+        const edge = axis === "x" ? ex / .3 : axis === "y" ? ey / .3 : Math.min(ex, ey) / .12;
+        const i = (y * size + x) * 4;
+        image.data[i] = image.data[i + 1] = image.data[i + 2] = Math.min(1, edge) * 255; image.data[i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+    mask = new THREE.CanvasTexture(cv);
+    if (key) edgeMasks.set(key, mask);
+  }
+  material.alphaMap = mask;
+  material.transparent = true;
+  material.depthWrite = false;
+  // Los suelos transparentes se dibujan antes que todo lo demás, de abajo hacia arriba.
+  return -20 + elevation * 50;
 }

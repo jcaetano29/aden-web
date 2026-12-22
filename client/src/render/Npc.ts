@@ -25,6 +25,7 @@ export class Npc {
     scene.add(this.object);
 
     this.appearance = new NpcAppearance(factory, def.appearance ?? def.role, def.appearanceModel);
+    this.appearance.compact();
     this.object.add(this.appearance.root);
 
     // Indicador "!" flotante: esfera pequeña emissiva sobre la cabeza

@@ -1,7 +1,8 @@
 export { dressingLayout } from "@aden/shared";
 import * as THREE from "three";
 import { ZONES, WORLD_OBJECTS, STRUCTURE_BOXES, STRUCTURE_SIZE, dressingLayout, type Zone } from "@aden/shared";
-import { woodMat, foliageMat, crackedStoneMat, stoneMat, clothMat, metalMat, texturedMaterial } from "./textures.js";
+import { woodMat, crackedStoneMat, stoneMat, clothMat, metalMat, pathMat, wearEdges } from "./textures.js";
+import { boulderGeometry, crownGeometry, deadTreeGeometry, leafMat, trunkGeometry } from "./Foliage.js";
 
 
 function instances(scene: THREE.Scene, name: string, geometry: THREE.BufferGeometry,
@@ -31,25 +32,24 @@ export function addMapDressing(scene: THREE.Scene): void {
     const rocks=layout.filter(p=>p.kind==="rock");
     const shrubs=layout.filter(p=>p.kind==="shrub");
     const stone=crackedStoneMat(burnt?0x504b48:0x909186,[1,1]);
-    instances(scene,`${zone.id}-grove-trunks`,new THREE.CylinderGeometry(forest||burnt?0.18:0.55,forest||burnt?0.34:STRUCTURE_SIZE.dressingColumnRadius,1,7),
-      forest||burnt?woodMat(0x63513b,[1,3]):stone,
+    if (burnt) for (const variant of [0, 1, 2]) instances(scene,`${zone.id}-dead-trees-${variant}`,deadTreeGeometry(variant + 4),woodMat(0x4a4038,[2,6]),
+      trees.filter((_,i)=>i%3===variant).map(p=>({x:p.x,z:p.z,y:0,sx:p.scale*6,sy:p.scale*6.4,sz:p.scale*6,yaw:p.yaw})));
+    else instances(scene,`${zone.id}-grove-trunks`,forest?trunkGeometry(0.15,0.42):new THREE.CylinderGeometry(0.55,STRUCTURE_SIZE.dressingColumnRadius,1,12),
+      forest?woodMat(0x7a6349,[2,4]):stone,
       trees.map(p=>({x:p.x,z:p.z,y:p.scale*2.5,sx:p.scale,sy:p.scale*5,sz:p.scale,yaw:p.yaw})));
     if (forest) {
       // Broad, layered crowns break up the original cone-only silhouettes.
       const crowns=trees.flatMap(p=>[0,1,2].map(layer=>({x:p.x+Math.sin(p.yaw+layer)*0.7,z:p.z+Math.cos(p.yaw+layer)*0.7,
-        y:p.scale*(4+layer*1.2),sx:p.scale*(2.3-layer*0.3),sy:p.scale*1.7,sz:p.scale*(2-layer*0.25),yaw:p.yaw+layer})));
-      instances(scene,`${zone.id}-tree-crowns`,new THREE.IcosahedronGeometry(1,1),foliageMat(0x768353,[2,2]),crowns);
-    } else if (burnt) {
-      instances(scene,`${zone.id}-charred-spikes`,new THREE.ConeGeometry(0.65,1,5),stone,
-        trees.map(p=>({x:p.x+0.6,z:p.z,y:p.scale*1.8,sx:p.scale,sy:p.scale*3.6,sz:p.scale,yaw:p.yaw})));
-    } else {
+        y:p.scale*(4+layer*1.2),sx:p.scale*(2.25-layer*0.32),sy:p.scale*(1.65-layer*.1),sz:p.scale*(2.1-layer*0.3),yaw:p.yaw+layer*2.1})));
+      instances(scene,`${zone.id}-tree-crowns`,crownGeometry(44),leafMat(zone.id==='marismas'?0x7d9080:zone.id==='bosque'?0x8d9a68:0xa09f66),crowns);
+    } else if (!burnt) {
       instances(scene,`${zone.id}-broken-capitals`,new THREE.BoxGeometry(1.5,0.4,1.5),stone,
         trees.map(p=>({x:p.x,z:p.z,y:p.scale*5,sx:p.scale,sy:p.scale,sz:p.scale,yaw:p.yaw})));
     }
-    instances(scene,`${zone.id}-rock-clusters`,new THREE.IcosahedronGeometry(1,1),stone,
-      rocks.map(p=>({x:p.x,z:p.z,y:p.scale*0.35,sx:p.scale*1.3,sy:p.scale*0.7,sz:p.scale,yaw:p.yaw})),false);
-    instances(scene,`${zone.id}-undergrowth`,forest?new THREE.IcosahedronGeometry(1,0):new THREE.DodecahedronGeometry(1,0),
-      forest?foliageMat(0x8b8953):stone,
+    instances(scene,`${zone.id}-rock-clusters`,boulderGeometry(zone.id.length),stone,
+      rocks.map(p=>({x:p.x,z:p.z,y:p.scale*0.3,sx:p.scale*1.25,sy:p.scale*0.85,sz:p.scale,yaw:p.yaw})));
+    instances(scene,`${zone.id}-undergrowth`,forest?crownGeometry(20):boulderGeometry(9,1),
+      forest?leafMat(0x8f8f62):stone,
       shrubs.map(p=>({x:p.x,z:p.z,y:p.scale*0.25,sx:p.scale*0.8,sy:p.scale*(forest?0.55:0.28),sz:p.scale*0.7,yaw:p.yaw})),false);
     if (forest) groundCover(scene, zone, [...trees, ...shrubs]);
     if (!zone.safe) {
@@ -96,7 +96,7 @@ function groundCover(scene: THREE.Scene, zone: Zone, anchors: ReturnType<typeof 
         flowers.push({ x: x + .05, y: .42 * scale, z, sx: .16, sy: .1, sz: .16, yaw: angle });
     }
   }
-  const grass = new THREE.MeshStandardMaterial({ color: 0x879b52, roughness: .95, side: THREE.DoubleSide });
+  const grass = new THREE.MeshStandardMaterial({ color: 0x66783a, roughness: .95, side: THREE.DoubleSide });
   const batch = instances(scene, `${zone.id}-ground-tufts`, tuftGeometry(), grass, tufts, false);
   if (batch) {
     const color = new THREE.Color();
@@ -115,25 +115,18 @@ function groundCover(scene: THREE.Scene, zone: Zone, anchors: ReturnType<typeof 
 }
 
 function trails(scene: THREE.Scene, zone: Zone): void {
-  const material=texturedMaterial(zone.id==="bosque"?"gravel":"cobble",{color:0xada18d,tint:zone.id==="bosque"?0x8d795c:0xffffff,repeat:[2,18],roughness:1,bumpScale:0.035});
-  function feather(mat: THREE.MeshStandardMaterial, horizontal=false) {
-    if(typeof document==='undefined')return;
-    const cv=document.createElement('canvas');cv.width=cv.height=64;
-    const ctx=cv.getContext('2d')!;
-    const gradient=ctx.createLinearGradient(0,0,horizontal?0:64,horizontal?64:0);
-    gradient.addColorStop(0,'black');gradient.addColorStop(0.2,'white');gradient.addColorStop(0.8,'white');gradient.addColorStop(1,'black');
-    ctx.fillStyle=gradient;ctx.fillRect(0,0,64,64);
-    mat.alphaMap=new THREE.CanvasTexture(cv);mat.transparent=true;mat.depthWrite=false;
-  }
-  feather(material);
-  const northSouth=new THREE.Mesh(new THREE.PlaneGeometry(6,114),material);
+  // Cada región gasta sus caminos a su manera: huella de tierra en el bosque, losa en ruinas.
+  const over=zone.id==='bosque'||zone.id==='marismas'?'grass':'earth';
+  const tints:Record<string,[number,number,number]>={bosque:[.78,.66,.5],ruinas:[.86,.82,.92],yermo:[.74,.62,.56],trono:[.62,.55,.68],marismas:[.7,.68,.58],minas:[.72,.66,.6],fragua:[.6,.5,.46],castillo:[.45,.4,.52]};
+  const tint=tints[zone.id]??[1,1,1];
+  const material=pathMat(zone.id==="bosque"?"gravel":"cobble",tint,over);
+  const northSouth=new THREE.Mesh(new THREE.PlaneGeometry(7,114),material);
   northSouth.rotation.x=-Math.PI/2;northSouth.position.set(zone.center.x,0.04,zone.center.z);
-  northSouth.receiveShadow=true;northSouth.userData.ground=true;scene.add(northSouth);
-  const crossMaterial=texturedMaterial("gravel",{color:0x8f8678,tint:zone.id==="bosque"?0x8d795c:0xffffff,repeat:[16,1],roughness:1,bumpScale:0.035});
-  feather(crossMaterial,true);
-  const eastWest=new THREE.Mesh(new THREE.PlaneGeometry(100,4),crossMaterial);
+  northSouth.renderOrder=wearEdges(material,.04);northSouth.receiveShadow=true;northSouth.userData.ground=true;scene.add(northSouth);
+  const crossMaterial=pathMat("gravel",tint,over);
+  const eastWest=new THREE.Mesh(new THREE.PlaneGeometry(100,5),crossMaterial);
   eastWest.rotation.x=-Math.PI/2;eastWest.position.set(zone.center.x,0.065,zone.center.z);
-  eastWest.receiveShadow=true;eastWest.userData.ground=true;scene.add(eastWest);
+  eastWest.renderOrder=wearEdges(crossMaterial,.065,'y');eastWest.receiveShadow=true;eastWest.userData.ground=true;scene.add(eastWest);
 }
 
 function landmarks(scene: THREE.Scene, zone: Zone): void {

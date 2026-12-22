@@ -36,6 +36,8 @@ export class BossParts {
   mesh(parent:THREE.Object3D,name:string,g:THREE.BufferGeometry,m:THREE.Material,position:V3=[0,0,0],scale:V3=[1,1,1]):THREE.Mesh {
     this.geometries.add(g);const mesh=new THREE.Mesh(g,m);mesh.name=name;mesh.position.set(...position);mesh.scale.set(...scale);mesh.castShadow=true;parent.add(mesh);this.nodes.push(mesh);return mesh;
   }
+  /** Mallas creadas afuera (agrupado) que deben liberarse con el personaje. */
+  adopt(mesh:THREE.Mesh):void {this.geometries.add(mesh.geometry);this.materials.add(mesh.material as THREE.Material);this.nodes.push(mesh);}
   dispose():void {
     this.nodes.forEach(o=>o.removeFromParent());this.geometries.forEach(g=>g.dispose());
     const textures=new Set<THREE.Texture>();

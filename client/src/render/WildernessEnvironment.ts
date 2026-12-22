@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WILDERNESS_CAMPS, WILDERNESS_LANDMARKS, wildernessProps, getZone } from '@aden/shared';
-import { terrainMat, stoneMat, foliageMat, woodMat, clothMat } from './textures.js';
+import { crackedStoneMat, pathMat, stoneMat, woodMat, clothMat, wearEdges } from './textures.js';
+import { boulderGeometry, crownGeometry, leafMat } from './Foliage.js';
 
 /** Batched outer scenery and four identifiable camps per expanded map. */
 export function addWilderness(scene: THREE.Scene): void {
@@ -8,14 +9,15 @@ export function addWilderness(scene: THREE.Scene): void {
     const zone=getZone(mapId), group=new THREE.Group(); group.name=`wilderness-${mapId}`;
     const forest=['bosque','marismas'].includes(mapId);
     const props=wildernessProps(mapId);
-    const geometry=forest?new THREE.IcosahedronGeometry(1,1):new THREE.DodecahedronGeometry(1,0);
-    const material=forest?foliageMat(0x6b815b):stoneMat(mapId==='fragua'?0x654940:0x797777);
+    const geometry=forest?crownGeometry(20):boulderGeometry(mapId.length);
+    const material=forest?leafMat(0x878f63):crackedStoneMat(mapId==='fragua'?0x654940:0x797777);
     const batch=new THREE.InstancedMesh(geometry,material,props.length), pose=new THREE.Object3D();
-    props.forEach((p,i)=>{pose.position.set(p.x,.18*p.scale,p.z);pose.scale.set(p.scale,.35*p.scale,p.scale);pose.rotation.y=p.yaw;pose.updateMatrix();batch.setMatrixAt(i,pose.matrix);});
+    props.forEach((p,i)=>{pose.position.set(p.x,.18*p.scale,p.z);pose.scale.set(p.scale,(forest?.7:.62)*p.scale,p.scale);pose.rotation.y=p.yaw;pose.updateMatrix();batch.setMatrixAt(i,pose.matrix);});
     batch.computeBoundingSphere();batch.receiveShadow=true;batch.userData.noCastShadow=true;group.add(batch);
     // Roads extend the existing cross all the way into the new outskirts.
     for(const [dx,dz,w,d] of [[0,90,6,62],[0,-90,6,62],[90,0,62,5],[-90,0,62,5]]) {
-      const road=new THREE.Mesh(new THREE.PlaneGeometry(w,d),terrainMat('ruinas',[w/5,d/5]));
+      const road=new THREE.Mesh(new THREE.PlaneGeometry(w,d),pathMat('gravel',[.8,.72,.62],forest?'grass':'earth'));
+      road.renderOrder=wearEdges(road.material,.03,w>d?'y':'x');
       road.rotation.x=-Math.PI/2;road.position.set(zone.center.x+dx,.03,zone.center.z+dz);
       road.userData.ground=true;group.add(road);
     }
@@ -29,7 +31,8 @@ export function addWilderness(scene: THREE.Scene): void {
       }
     }
     WILDERNESS_CAMPS.filter(c=>c.mapId===mapId).forEach(camp=>{
-      const trail=new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(camp.centerX-zone.center.x),3),terrainMat('ruinas',[18,1]));
+      const trail=new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(camp.centerX-zone.center.x),3),pathMat('gravel',[.8,.72,.62],forest?'grass':'earth'));
+      trail.renderOrder=wearEdges(trail.material,.055,'y');
       trail.rotation.x=-Math.PI/2;trail.position.set((camp.centerX+zone.center.x)/2,.055,camp.centerZ);trail.userData.ground=true;group.add(trail);
     });
     scene.add(group);

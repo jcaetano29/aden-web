@@ -35,9 +35,10 @@ export function addCastilloEnvironment(scene: THREE.Scene): { root: THREE.Group;
   const iron = new THREE.MeshStandardMaterial({ color: 0x2c2a2e, metalness: 0.6, roughness: 0.5 });
   for (const [x, z] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) {
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.45, 0.9, 8), iron); bowl.position.set(x, 0.45, z); ring3.add(bowl);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 7), fire); flame.position.set(x, 1.3, z); ring3.add(flame);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.5, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .4, 1), fire); flame.position.set(x, .88, z);
+    flame.userData.fire = { flame: 1.7, halo: 2.8, color: 0xff7a34, power: 60, range: 18, lift: .1 }; ring3.add(flame);
   }
-  const glow = new THREE.PointLight(0xff5a3a, 2.4, 60, 1.6); glow.name = "castle-glow"; glow.position.set(CASTLE_CENTER.x, 8, CASTLE_CENTER.z); root.add(glow);
+  const glow = new THREE.Object3D(); glow.userData.fire = { flame: 0, halo: 0, color: 0xff5a3a, power: 60, range: 60 }; glow.name = "castle-glow"; glow.position.set(CASTLE_CENTER.x, 8, CASTLE_CENTER.z); root.add(glow);
 
   scene.add(root);
   const rings = [ring1, ring2, ring3];

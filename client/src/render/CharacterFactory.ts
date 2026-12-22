@@ -4,7 +4,8 @@ import type { CharacterAppearanceV1 } from '@aden/shared';
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { modelUrl, MODEL_HEIGHTS, HERO_MODELS } from "../assets/manifest.js";
+import { modelUrl, MODEL_HEIGHTS, HERO_MODELS, SCULPTED_MODELS } from "../assets/manifest.js";
+import { MonsterMaterial } from "./MonsterMaterial.js";
 import { CharacterMaterial } from "./CharacterMaterial.js";
 import { buildHeroAppearance } from "./HeroAppearance.js";
 import { preloadHeroMaterials } from "./HeroMaterials.js";
@@ -58,7 +59,8 @@ export class CharacterFactory {
         const gltf = { scene: cloneSkeleton(source.scene), animations: source.animations.map(clip => clip.clone()) };
         // Reduce the remaining skeletons' oversized heads, including animated
         // scale keys, so subsequent clips cannot restore the old proportions.
-        {
+        const sculpted = name in SCULPTED_MODELS;
+        if (!sculpted) {
           const headName = name.startsWith("Skeleton_") ? "head" : "Head";
           const headScale = name === "DeathWraith" ? 0.85 : name === "AncientDrake" ? 0.62 : 0.63;
           gltf.scene.getObjectByName(headName)?.scale.multiplyScalar(headScale);
@@ -71,6 +73,14 @@ export class CharacterFactory {
         }
         const materials = new Map<THREE.Material, THREE.Material>();
         const finish = (source: THREE.Material): THREE.Material => {
+          if (sculpted) {
+            let material = materials.get(source);
+            if (!material) {
+              material = new MonsterMaterial({ name: `monster_${name}`, vertexColors: true });
+              materials.set(source, material);
+            }
+            return material;
+          }
           if (name.startsWith("Dread") && source instanceof THREE.MeshBasicMaterial) {
             let material=materials.get(source);
             if(!material){material=new THREE.MeshStandardMaterial({name:source.name,map:source.map,color:name==="DreadKnight"?0x858f9c:0x667989,roughness:.7,metalness:.25,side:source.side});materials.set(source,material);}
@@ -122,7 +132,7 @@ export class CharacterFactory {
         normalized.add(gltf.scene);
         const root=new THREE.Group();root.add(normalized);root.userData.visualHeight=height;
         if (isHero) buildHeroAppearance(root, baseName, name.endsWith('_Female') ? 'female' : 'male');
-        addRevenantDetails(root, name);
+        if (!sculpted) addRevenantDetails(root, name);
         this.loaded.set(name, { scene: root, animations: gltf.animations });
       }),
     );

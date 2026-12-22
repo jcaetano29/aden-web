@@ -36,6 +36,7 @@ export class ServiceNpc {
     scene.add(this.object);
 
     this.appearance = new NpcAppearance(factory, def.role);
+    this.appearance.compact();
     this.object.add(this.appearance.root);
 
     // Indicador flotante (esfera emissiva) sobre la cabeza.

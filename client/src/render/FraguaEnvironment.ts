@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { FORGE_LAVA, FORGE_ANVILS, FORGE_RUNES, FORGE_ARENA, getZone, getWorldObject } from '@aden/shared';
 import { metalMat, crackedStoneMat } from './textures.js';
+import { LavaMaterial } from './LiquidMaterial.js';
+import { softSprite } from './worldShading.js';
+import { boulderGeometry } from './Foliage.js';
 
 /** Fragua de los Primeros: lava (mismas huellas que la navegación), yunques, pilares rúnicos, basalto y el fulgor de la arena. */
 export function addFraguaEnvironment(scene: THREE.Scene): THREE.Group {
   const root = new THREE.Group(); root.name = 'fragua-landmarks';
   const b = getZone('fragua').bounds;
-  const lava = new THREE.MeshStandardMaterial({ color: 0xff6a1f, emissive: 0xff4a10, emissiveIntensity: 1.4, roughness: 0.6 });
+  const lava = new LavaMaterial();
   const basalt = crackedStoneMat(0x2a2320, [1, 1]), iron = metalMat(0x3d3a38);
   const rune = new THREE.MeshStandardMaterial({ color: 0xffc36b, emissive: 0xff9a3c, emissiveIntensity: 1.8 });
 
@@ -37,18 +40,19 @@ export function addFraguaEnvironment(scene: THREE.Scene): THREE.Group {
   for (const id of FORGE_RUNES) {
     const { x, z } = getWorldObject(id);
     const column = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 3.2, 7), basalt); column.position.set(x, 1.6, z); root.add(column);
-    const glyph = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 6, 16), rune); glyph.position.set(x, 2.2, z + 0.62); root.add(glyph);
+    const glyph = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 6, 16), rune); glyph.position.set(x, 2.2, z + 0.62); glyph.userData.fire = { flame: 0, halo: 1.6, color: 0xffa24a, power: 18, range: 11 }; root.add(glyph);
   }
 
   // Pared de basalto en el borde norte, detrás de la arena.
   for (let x = b.minX + 4; x <= b.maxX - 4; x += 7) {
-    const boulder = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), basalt);
+    const boulder = new THREE.Mesh(boulderGeometry(x % 5), basalt);
     const s = 3.8 + ((x * 11) % 7) * 0.45;
     boulder.scale.set(s, s * 1.8, s); boulder.position.set(x, s * 0.8, b.minZ - 3); root.add(boulder);
   }
 
   // Fulgor de la Fragua sobre la arena y brasas que flotan sobre la lava.
-  const glow = new THREE.PointLight(0xff7a2a, 3.5, 40, 1.5);
+  const glow = new THREE.Object3D();
+  glow.userData.fire = { flame: 0, halo: 0, color: 0xff7a2a, power: 90, range: 40 };
   glow.name = 'forge-arena-glow'; glow.position.set(FORGE_ARENA.x, 5, FORGE_ARENA.z); root.add(glow);
   const count = 120, positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
@@ -58,7 +62,7 @@ export function addFraguaEnvironment(scene: THREE.Scene): THREE.Group {
     positions[i * 3 + 2] = channel.z + (((i * 71) % 100) / 100 - 0.5) * channel.depth;
   }
   const embers = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3)),
-    new THREE.PointsMaterial({ color: 0xffa24a, size: 0.18, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    new THREE.PointsMaterial({ color: 0xffa24a, size: 0.34, map: softSprite(), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
   embers.name = 'forge-embers'; root.add(embers);
 
   scene.add(root);

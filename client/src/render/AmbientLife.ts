@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { TOWN, getZone, nearestWalkable, findPath, clipMovement, type Point2 } from "@aden/shared";
 import type { CharacterFactory, Character } from "./CharacterFactory.js";
 import { selectClip } from "./animation.js";
+import { batchChildren, batchRig, type RigCache } from "./batching.js";
 
 /**
  * Vida ambiental PURAMENTE DECORATIVA: aldeanos y guardias que deambulan por el
@@ -42,9 +43,12 @@ function pick<T>(arr: T[]): T {
 
 const SHIRT = [0x8a4b3b, 0x3b5f8a, 0x4f7a4a, 0x8a7a3b, 0x6a4a7a, 0x7a3b3b, 0x3b7a7a];
 
+const HIDE = [0x6b4a30, 0x4d3a2c, 0x7a6248, 0x54483c];
+
 export class AmbientLife {
   private readonly critters: Critter[] = [];
   private currentMap = "pueblo";
+  private readonly rigs: RigCache = new Map();
 
   constructor(private readonly scene: THREE.Scene, private readonly factory: Pick<CharacterFactory, "create">) {
     this.populateTown();
@@ -53,7 +57,7 @@ export class AmbientLife {
 
   private add(c: Critter): void {
     // AmbientLife se crea después de Environment.enableShadows() → activamos sombras aquí.
-    c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
+    c.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = !c.legs.includes(o); });
     this.scene.add(c.root);
     const safe = nearestWalkable(c.mapId, c.root.position);
     c.root.position.x = c.homeX = c.tx = safe.x;
@@ -121,6 +125,26 @@ export class AmbientLife {
     if (!guard) {
       const dagger = character.root.getObjectByName("Rogue_Dagger");
       if (dagger) dagger.visible = false;
+    }
+    const clothes = batchRig(character.root, this.rigs, guard ? "guard" : "villager");
+    // Las prendas comparten geometría; el tinte por persona evita un pueblo uniformado.
+    if (!guard) {
+      const wear = (mesh: THREE.Mesh, base: number, color: THREE.Color) => {
+        const material = (mesh.material as THREE.MeshStandardMaterial).clone(), from = new THREE.Color(base);
+        // El color original vive en los vértices: se divide por él para llegar al deseado.
+        material.color.setRGB(color.r / from.r, color.g / from.g, color.b / from.b);
+        mesh.material = material;
+      };
+      const hide = new THREE.Color(pick(HIDE));
+      for (const part of clothes) {
+        if (part.name.includes("cloth")) wear(part, 0x43364d, tint.clone().multiplyScalar(.55));
+        else if (part.name.includes("leather")) wear(part, 0x514b4c, hide);
+      }
+      const torso = character.root.getObjectByName("hero_cuirass");
+      if (torso instanceof THREE.Mesh) {
+        torso.material = (torso.material as THREE.MeshStandardMaterial).clone();
+        (torso.material as THREE.MeshStandardMaterial).color.copy(tint);
+      }
     }
     const idle = selectClip(character.clipNames, "idle");
     if (idle) character.play(idle, true);
@@ -198,6 +222,9 @@ export class AmbientLife {
   }
 
   private critter(root: THREE.Group, mapId: string, x: number, z: number, radius: number, speed: number, legs: THREE.Object3D[], arms: THREE.Object3D[], bob: number): Critter {
+    // Cuerpo y cabeza quedan en una malla cada uno; las patas siguen sueltas para caminar.
+    batchChildren(root, legs);
+    for (const child of root.children) if (child instanceof THREE.Group && !legs.includes(child)) batchChildren(child);
     return {
       root, mapId, homeX: x, homeZ: z, radius, speed,
       tx: x, tz: z, phase: Math.random() * Math.PI * 2, idle: rand(0, 2),

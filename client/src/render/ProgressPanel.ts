@@ -25,7 +25,7 @@ export class ProgressPanel {
   private lastSig = "";
   private readonly onSetTitle: (title: string) => void;
 
-  constructor(onSetTitle: (title: string) => void) {
+  constructor(onSetTitle: (title: string) => void, onSupport?: () => void) {
     this.onSetTitle = onSetTitle;
     this.root = document.createElement("div");
     this.root.className = "aden-panel aden-scroll";
@@ -46,6 +46,16 @@ export class ProgressPanel {
     hint.textContent = "Tecla T para cerrar";
     hint.style.cssText = `margin-top:12px;opacity:0.5;font-size:11px;text-align:center;letter-spacing:1px;color:${COLORS.textDim};`;
     this.root.appendChild(hint);
+
+    if (onSupport) {
+      const support = document.createElement('button');
+      support.type = 'button';
+      support.dataset.progressSupport = '';
+      support.textContent = 'Acompañar el desarrollo de Aden';
+      support.style.cssText = `display:block;width:100%;min-height:40px;margin-top:12px;padding:10px 6px;border:0;border-top:1px solid #655434;background:transparent;color:${COLORS.goldBright};font:13px ${FONT_BODY};text-decoration:underline;text-underline-offset:3px;cursor:pointer;`;
+      support.addEventListener('click', onSupport);
+      this.root.appendChild(support);
+    }
   }
 
   mount(parent: HTMLElement = document.body): void {

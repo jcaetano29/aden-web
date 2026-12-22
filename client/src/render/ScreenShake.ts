@@ -1,3 +1,5 @@
+import { reducedMotionPreference } from './motionPreference.js';
+
 export const MAX_OFFSET = 0.8;  // unidades de mundo de desplazamiento máximo de cámara
 export const DECAY = 1.6;       // cuánto trauma se pierde por segundo
 
@@ -8,6 +10,7 @@ export const DECAY = 1.6;       // cuánto trauma se pierde por segundo
  */
 export class ScreenShake {
   private _trauma = 0;
+  private readonly reducedMotion = reducedMotionPreference();
 
   addTrauma(amount: number): void {
     this._trauma = Math.min(1, Math.max(0, this._trauma + amount));
@@ -16,6 +19,10 @@ export class ScreenShake {
   get trauma(): number { return this._trauma; }
 
   update(dt: number): { x: number; y: number } {
+    if (this.reducedMotion.matches) {
+      this._trauma = 0;
+      return { x: 0, y: 0 };
+    }
     if (this._trauma <= 0) return { x: 0, y: 0 };
     this._trauma = Math.max(0, this._trauma - DECAY * dt);
     const mag = this._trauma * this._trauma;

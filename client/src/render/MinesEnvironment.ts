@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MINES_PITS, MINES_LIFT, MINES_GATE, getZone } from '@aden/shared';
 import { woodMat, metalMat, crackedStoneMat } from './textures.js';
+import { boulderGeometry } from './Foliage.js';
 
 /** Minas de Hierro Negro: pozos (mismas huellas que la navegación), vías, faroles, pared de roca y la Puerta encendida. */
 export function addMinesEnvironment(scene: THREE.Scene): THREE.Group {
@@ -12,7 +13,7 @@ export function addMinesEnvironment(scene: THREE.Scene): THREE.Group {
   // Pozos: fondo oscuro y un marco de vigas al ras del suelo.
   for (const [i, pit] of MINES_PITS.entries()) {
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(pit.width, pit.depth), dark);
-    hole.name = `mines-pit-${i}`; hole.rotation.x = -Math.PI / 2; hole.position.set(pit.x, 0.05, pit.z);
+    hole.name = `mines-pit-${i}`; hole.rotation.x = -Math.PI / 2; hole.position.set(pit.x, 0.085, pit.z);
     hole.userData.ground = true; root.add(hole);
     for (const side of [-1, 1]) {
       const along = new THREE.Mesh(new THREE.BoxGeometry(pit.width + 0.6, 0.3, 0.3), timber);
@@ -40,19 +41,20 @@ export function addMinesEnvironment(scene: THREE.Scene): THREE.Group {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.6, 6), timber);
       post.position.set(zone.center.x + side * 4.5, 1.3, z); root.add(post);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), flame);
-      lamp.position.set(zone.center.x + side * 4.5, 2.7, z); root.add(lamp);
+      lamp.position.set(zone.center.x + side * 4.5, 2.7, z); lamp.userData.fire = { flame: .7, halo: 1.9, color: 0xffa04a, power: 48, range: 16, lift: .1 }; root.add(lamp);
     }
   }
 
   // Pared de roca en el borde norte, detrás de la Puerta.
   for (let x = b.minX + 4; x <= b.maxX - 4; x += 7) {
-    const boulder = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), rock);
+    const boulder = new THREE.Mesh(boulderGeometry(x % 5), rock);
     const s = 3.5 + ((x * 13) % 7) * 0.4;
     boulder.scale.set(s, s * 1.6, s); boulder.position.set(x, s * 0.7, b.minZ - 3); root.add(boulder);
   }
 
   // Resplandor de la Fragua detrás de la Puerta.
-  const glow = new THREE.PointLight(0xff7a2a, 3.2, 30, 1.6);
+  const glow = new THREE.Object3D();
+  glow.userData.fire = { flame: 0, halo: 0, color: 0xff7a2a, power: 80, range: 30 };
   glow.name = 'mines-forge-glow'; glow.position.set(MINES_GATE.x, 4, MINES_GATE.z - 1); root.add(glow);
   const heart = new THREE.Mesh(new THREE.PlaneGeometry(9, 7), new THREE.MeshBasicMaterial({ color: 0xff6a1f, transparent: true, opacity: 0.55 }));
   heart.position.set(MINES_GATE.x, 3.5, MINES_GATE.z - 1.4); root.add(heart);

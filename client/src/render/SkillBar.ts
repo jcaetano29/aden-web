@@ -1,8 +1,9 @@
 import { getSkill, skillRange } from "@aden/shared";
 import { COLORS, FONT_DISPLAY } from "./theme.js";
+import { skillIcon } from "./skillIcons.js";
 
-const SKILL_SLOT_WIDTH = 60;
-const SKILL_SLOT_HEIGHT = 70;
+const SKILL_SLOT_WIDTH = 68;
+const SKILL_SLOT_HEIGHT = 84;
 
 /** Tinte del marco del slot según el tipo de skill. */
 const TYPE_COLOR: Record<string, string> = {
@@ -51,22 +52,22 @@ export class SkillBar {
       "background:linear-gradient(180deg,#241b12,#120c07);" +
       "border:1px solid #4a380f;border-radius:8px;" +
       "display:flex;flex-direction:column;align-items:center;justify-content:flex-end;" +
-      "padding:5px 4px;position:relative;overflow:hidden;" +
+      "padding:0 3px 4px;position:relative;overflow:hidden;" +
       "box-shadow:0 5px 16px rgba(0,0,0,0.55), inset 0 1px 0 rgba(242,216,150,0.12);cursor:pointer;";
     slot.addEventListener("click", () => this.onUseSkill?.(skillId));
 
     const skillName = document.createElement("div");
     skillName.style.cssText =
       `font-family:${FONT_DISPLAY};font-size:10px;line-height:1.1;color:${COLORS.text};` +
-      "text-align:center;display:flex;align-items:center;justify-content:center;flex:1;text-shadow:0 1px 2px #000;";
+      "text-align:center;display:flex;align-items:center;justify-content:center;height:24px;flex:none;text-shadow:0 1px 2px #000;";
     skillName.textContent = "—";
     slot.appendChild(skillName);
     this.nameEls[index] = skillName;
 
     const keyLabel = document.createElement("div");
     keyLabel.style.cssText =
-      `font-family:${FONT_DISPLAY};font-size:11px;font-weight:700;color:#241a0b;margin-top:3px;` +
-      "background:linear-gradient(180deg,#f2d896,#c9a24b);border-radius:4px;padding:1px 7px;box-shadow:0 1px 2px rgba(0,0,0,0.5);";
+      `font-family:${FONT_DISPLAY};font-size:11px;font-weight:700;color:#241a0b;position:absolute;top:4px;left:4px;` +
+      "background:linear-gradient(180deg,#f2d896,#c9a24b);border-radius:4px;padding:0 5px;box-shadow:0 1px 2px rgba(0,0,0,0.5);";
     keyLabel.textContent = index < 6 ? String(index + 1) : "clic";
     slot.appendChild(keyLabel);
 
@@ -94,6 +95,12 @@ export class SkillBar {
       try {
         const skill = getSkill(ids[i]);
         nameEl.textContent = skill.name;
+        const art = document.createElement("div");
+        const glow = `#${(skill.vfxColor ?? 0xe8c878).toString(16).padStart(6, "0")}`;
+        art.style.cssText = "width:42px;flex:1;min-height:0;padding-top:4px;" +
+          `background:radial-gradient(closest-side, ${glow}38, transparent);`;
+        art.appendChild(skillIcon(skill));
+        slot.insertBefore(art, slot.firstChild);
         const targeted = skill.type === "damage" || skill.type === "dot";
         slot.title = `${skill.name} · ${skill.mpCost} MP · ${skill.cooldownMs / 1000}s` +
           (skill.allyTarget ? ' · Elegí un compañero en la lista del grupo y luego usá esta habilidad · Apoyo a 10 m · Sobre mí para usarla en vos' :

@@ -14,7 +14,15 @@ import { addFortressWalls } from './FortressWalls.js';
 import { createFortressLantern, createFortressStall } from './FortressStreetProps.js';
 import { addWilderness } from './WildernessEnvironment.js';
 import { ZONES, WORLD_OBJECTS, getZone, zoneAt, TOWN, SAFE_RADIUS, distance2D, type Zone } from "@aden/shared";
-import { stoneMat, woodMat, roofMat, thatchMat, plasterMat, cobbleMat, clothMat, crackedStoneMat, terrainMat, metalMat, foliageMat, boneMat, texturedMaterial } from "./textures.js";
+import { zoneMood } from "./zoneMood.js";
+import { NOISE_GLSL, imageMood, installActorRim, installAtmosphericFog, softSprite, worldUniforms } from "./worldShading.js";
+import { WorldLights } from "./WorldLights.js";
+import { batchStatic } from "./batching.js";
+import { WaterMaterial } from "./LiquidMaterial.js";
+import { GrassField, type PathStrip } from "./GrassField.js";
+import { boulderGeometry, crownGeometry, deadTreeGeometry, leafMat, needleMat, pineGeometry, trunkGeometry } from "./Foliage.js";
+import { FORGE_LAVA } from "@aden/shared";
+import { stoneMat, woodMat, roofMat, thatchMat, plasterMat, cobbleMat, clothMat, crackedStoneMat, terrainMat, metalMat, foliageMat, boneMat, texturedMaterial, pathMat, wearEdges } from "./textures.js";
 
 /** RNG determinístico (mulberry32) con seed fija → todos los clientes ven el mismo mundo. */
 function mulberry32(seed: number): () => number {
@@ -27,26 +35,11 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const SKY_ZENITH = 0x101a33;
-const SKY_HORIZON = 0x98a8b5;
-// Dirección del sol (rasante, bajo en el horizonte) → luz de hora dorada + sombras largas.
-const SUN_DIR = new THREE.Vector3(0.55, 0.42, 0.72).normalize();
-const FORTRESS_BIOME = { ...getZone('pueblo').biome, fog: 0x899ba6, fogNear: 62, fogFar: 175 };
-
-/** Intensidad del sol por zona (más oscuro cuanto más profundo/peligroso). */
-const SUN_INTENSITY: Record<string, number> = {
-  marismas: 1.3,
-  monasterio: 1.4,
-  minas: 1.0,
-  fragua: 0.95,
-  castillo: 0.55,
-  pueblo: 1.4,
-  bosque: 1.2,
-  ruinas: 1.05,
-  yermo: 1.1,
-  trono: 0.85,
-  cripta: 1.45,
-};
+// Sol de tarde: alto como para no tapar el mapa de sombra, lateral para dar volumen.
+const SUN_DIR = new THREE.Vector3(0.66, 0.66, 0.3).normalize();
+const SHADOW_HALF = 46;
+/** Contorno gastado de la plaza (lo comparten el piso y la máscara del pasto). */
+const PLAZA_OUTLINE: ReadonlyArray<readonly [number, number]> = [[-12,-17],[11,-17],[14,-12],[13,-6],[16,-3],[15,6],[11,10],[9,17],[-9,17],[-12,11],[-15,6],[-14,-5],[-13,-11]];
 
 /**
  * Entorno procedural del Mundo de Aden (Etapa 11). En lugar de un único bioma,
@@ -64,6 +57,13 @@ export class Environment {
   private readonly sun: THREE.DirectionalLight;
   private readonly fog: THREE.Fog;
   private readonly bgColor: THREE.Color;
+  private readonly lights: WorldLights;
+  private readonly grass: GrassField;
+  private readonly paths: PathStrip[] = [];
+  private readonly boulders = [1, 2, 3].map(seed => boulderGeometry(seed));
+  private readonly pineTrunk = trunkGeometry(.07, .42, 4.2);
+  private readonly deadTrees = [1, 2, 3].map(seed => deadTreeGeometry(seed));
+  private moodReady = false;
   private embers: THREE.Points | null = null;
   private skyMesh: THREE.Mesh | null = null;
   private readonly sunTarget = new THREE.Object3D();
@@ -82,35 +82,36 @@ export class Environment {
 
   constructor(private readonly scene: THREE.Scene) {
     const existing = new Set(scene.children);
-    const pueblo = FORTRESS_BIOME;
+    const mood = zoneMood('pueblo');
+    installAtmosphericFog(SUN_DIR);
+    installActorRim();
+    this.lights = new WorldLights(scene);
     this.addSky();
-    // Luz de relleno hemisférica: cielo cálido dorado arriba, rebote tierra abajo.
-    this.hemi = new THREE.HemisphereLight(0xb9d2ed, 0x403b30, 1.05);
+    // Relleno de cielo frío arriba y rebote de tierra abajo; el color real lo pone cada zona.
+    this.hemi = new THREE.HemisphereLight(mood.sky, mood.ground, mood.fill);
     this.scene.add(this.hemi);
-    // Sol de "hora dorada": clave cálida rasante que talla sombras largas.
-    this.sun = new THREE.DirectionalLight(0xffe3bb, SUN_INTENSITY.pueblo);
+    this.sun = new THREE.DirectionalLight(mood.sun, mood.sunPower);
     this.sun.position.copy(SUN_DIR).multiplyScalar(90);
     // Etapa 18: el sol proyecta sombras. La cámara de sombra es ortográfica y sigue
     // al jugador (updateMood) para mantener el frustum acotado alrededor de él.
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.near = 1; sc.far = 260; sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60;
+    sc.near = 1; sc.far = 220; sc.left = sc.bottom = -SHADOW_HALF; sc.right = sc.top = SHADOW_HALF;
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.normalBias = 0.05;
+    this.sun.shadow.radius = 2.2;
     this.scene.add(this.sun);
     this.scene.add(this.sunTarget);
     this.sun.target = this.sunTarget;
-    // Ambiente cálido tenue (no lavar los negros del dusk).
-    this.scene.add(new THREE.AmbientLight(0xc2ccdf, 0.35));
 
-    this.fog = new THREE.Fog(pueblo.fog, pueblo.fogNear, pueblo.fogFar);
+    this.fog = new THREE.Fog(mood.fog, mood.fogNear, mood.fogFar);
     this.scene.fog = this.fog;
-    this.bgColor = new THREE.Color(pueblo.fog);
+    this.bgColor = new THREE.Color(mood.fog);
     this.scene.background = this.bgColor;
-    this.curFogNear = pueblo.fogNear;
-    this.curFogFar = pueblo.fogFar;
-    this.curSun = SUN_INTENSITY.pueblo;
+    this.curFogNear = mood.fogNear;
+    this.curFogFar = mood.fogFar;
+    this.curSun = mood.sunPower;
 
     this.paintBiomes();
     this.structures();
@@ -129,6 +130,9 @@ export class Environment {
       this.mapScenery.push({object,mapId:zoneAt(center.x,center.z).id});
     }
     this.addMotes();
+    this.lightSources();
+    this.lights.build();
+    this.grass = new GrassField(this.scene, this.paths, PLAZA_OUTLINE);
     this.enableShadows();
   }
 
@@ -138,7 +142,7 @@ export class Environment {
    * a bajísimo costo (un solo Points). Se recolocan alrededor del jugador cada frame.
    */
   private addMotes(): void {
-    const N = 140;
+    const N = 150;
     const positions = new Float32Array(N * 3);
     const rng = mulberry32(4242);
     for (let i = 0; i < N; i++) {
@@ -149,7 +153,7 @@ export class Environment {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.PointsMaterial({
-      color: 0xe9dcc2, size: 0.16, transparent: true, opacity: 0.5,
+      color: 0xe9dcc2, size: 0.34, transparent: true, opacity: 0.5, map: softSprite(),
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.motes = new THREE.Points(geo, mat);
@@ -172,15 +176,17 @@ export class Environment {
 
   private addSky() {
     const geo = new THREE.SphereGeometry(400, 48, 24);
+    const mood = zoneMood('pueblo');
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        zenith: { value: new THREE.Color(SKY_ZENITH) },
-        horizon: { value: new THREE.Color(SKY_HORIZON) },
+        zenith: { value: new THREE.Color(mood.sky) },
+        horizon: { value: new THREE.Color(mood.fog) },
         sunDir: { value: SUN_DIR.clone() },
-        sunColor: { value: new THREE.Color(0xffe0a0) },
-        exponent: { value: 0.72 },
+        sunColor: { value: new THREE.Color(mood.sun) },
+        overcast: { value: mood.clouds },
+        adenTime: worldUniforms.adenTime,
       },
       vertexShader: `
         varying vec3 vDir;
@@ -188,27 +194,45 @@ export class Environment {
           vDir = normalize(position);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      // Gradiente cenit→horizonte + resplandor del sol (halo dorado) + un disco tenue.
+      // Cenit→horizonte, halo solar y nubes a la deriva que se encienden cerca del sol.
       fragmentShader: `
-        uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float exponent;
+        uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float overcast; uniform float adenTime;
         varying vec3 vDir;
+        ${NOISE_GLSL}
         void main() {
           vec3 d = normalize(vDir);
-          float h = pow(max(d.y, 0.0), exponent);
-          vec3 col = mix(horizon, zenith, h);
-          // Halo del sol: crece cerca de la dirección del sol.
+          float h = pow(max(d.y, 0.0), .55);
+          vec3 col = mix(horizon, zenith * zenith * .8, h);
           float sd = max(dot(d, normalize(sunDir)), 0.0);
-          col += sunColor * pow(sd, 8.0) * 0.5;       // halo amplio
-          col += sunColor * pow(sd, 220.0) * 1.6;     // disco brillante
-          // Bruma cálida sobre el horizonte.
-          float haze = smoothstep(0.16, -0.05, d.y);
-          col = mix(col, horizon * 1.05, haze * 0.5);
+          col += sunColor * (pow(sd, 8.0) * .35 + pow(sd, 260.0) * 2.);
+          if (d.y > .02) {
+            vec2 p = d.xz / (d.y + .16) * 1.5 + adenTime * .006;
+            float n = adenFbm(p + adenFbm(p * 1.7) * .7);
+            float cloud = smoothstep(.42, .78, n + overcast * .25) * smoothstep(.02, .22, d.y);
+            col = mix(col, horizon * 1.15 + sunColor * (.12 + pow(sd, 5.) * .5), cloud * .75);
+          }
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
     this.skyMesh = new THREE.Mesh(geo, mat);
-    this.skyMesh.renderOrder = -1;
+    this.skyMesh.renderOrder = -100;
     this.scene.add(this.skyMesh);
+  }
+
+  /** Fuegos y resplandores que no nacen junto a un prop de esta clase. */
+  private lightSources(): void {
+    const at = new THREE.Vector3();
+    this.scene.updateMatrixWorld(true);
+    this.scene.traverse(object => {
+      const fire = object.userData.fire as { flame: number; halo: number; color: number; power: number; range: number; lift?: number } | undefined;
+      if (!fire) return;
+      object.getWorldPosition(at);
+      if (object instanceof THREE.Mesh && object.userData.fireCenter) object.geometry.boundingBox ?? object.geometry.computeBoundingBox();
+      const box = object.userData.fireCenter ? (object as THREE.Mesh).geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(object.matrixWorld) : at;
+      this.lights.add({ mapId: zoneAt(box.x, box.z).id, x: box.x, y: box.y + (fire.lift ?? 0), z: box.z, ...fire });
+    });
+    for (const channel of FORGE_LAVA) for (const side of [-.3, 0, .3])
+      this.lights.add({ mapId: 'fragua', x: channel.x + channel.width * side, y: .5, z: channel.z, flame: 0, halo: 0, color: 0xff6a24, power: 42, range: 20 });
   }
 
   /**
@@ -295,24 +319,6 @@ export class Environment {
       this.banner(cx + side * 12, cz + 22, 3.5, 0x772f3f);
       this.woodPile(cx + side * 27, cz + 20, mulberry32(side + 80));
       for (let i = 0; i < 5; i++) this.bush(cx + side * (15 + i * 2.4), cz + 32, mulberry32(i + 74), 0x567142);
-    }
-  }
-
-  /** Muralla de piedra alrededor del pueblo (octógono), con hueco de portón al sur. */
-  private townWall(): void {
-    const wallMat = stoneMat(0x8f877a, [1.4, 0.9], true);
-    const merlonMat = stoneMat(0x847c70, [0.5, 0.5], true);
-    for (const p of AUTHORED_STRUCTURES.filter(p=>p.kind==='wall')) {
-      const {x:mx,z:mz,width:len}=p;
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, p.depth), wallMat);
-      seg.position.set(mx,p.height/2,mz); seg.rotation.y=p.rotation;
-      seg.userData.structureId=p.id;
-      this.scene.add(seg);
-      // Almena arriba del segmento.
-      const merlon = new THREE.Mesh(new THREE.BoxGeometry(len, 1, 0.8), merlonMat);
-      merlon.position.set(mx, 5.4, mz);
-      merlon.rotation.y = seg.rotation.y;
-      this.scene.add(merlon);
     }
   }
 
@@ -432,7 +438,7 @@ export class Environment {
     basin.position.y = 0.5; g.add(basin);
     const inner = new THREE.Mesh(
       new THREE.CylinderGeometry(2.9, 2.9, 0.4, 16),
-      new THREE.MeshPhysicalMaterial({ color: 0x537f79, transparent: true, opacity: .84, roughness: .16, metalness: .08, clearcoat: .7, clearcoatRoughness: .12 }),
+      new WaterMaterial(0x3d8f92),
     );
     inner.position.y = 0.85; inner.userData.ground = true; g.add(inner);
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 2.2, 12), stone);
@@ -525,13 +531,14 @@ export class Environment {
   /** Camino de adoquín (placa fina texturizada) entre dos puntos. */
   private road(x0: number, z0: number, x1: number, z1: number, width: number, elevation = .03): void {
     const len = Math.hypot(x1 - x0, z1 - z0);
-    const geo = new THREE.PlaneGeometry(width, len);
-    const mat = texturedMaterial('cobble', { color: 0x8b8d89, tint: 0xa9afb0,
-      repeat: [Math.max(1, width / 3), Math.max(2, len / 3)], roughness: .92 });
+    const geo = new THREE.PlaneGeometry(width + 1.2, len + 1);
+    const mat = pathMat('cobble', [.98, .96, .92], 'grass');
+    this.paths.push({ x0, z0, x1, z1, width });
     const road = new THREE.Mesh(geo, mat);
     road.rotation.x = -Math.PI / 2;
     road.rotation.z = -Math.atan2(x1 - x0, z1 - z0);
     road.position.set((x0 + x1) / 2, elevation, (z0 + z1) / 2);
+    road.renderOrder = wearEdges(mat, elevation);
     road.userData.ground = true;
     this.scene.add(road);
   }
@@ -611,8 +618,11 @@ export class Environment {
     const g = new THREE.Group();
     const stone = crackedStoneMat(0x8a8497, [4, 1], true);
     const colStone = crackedStoneMat(0x8a8497, [1, 3], true);
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(30, 0.06, 20), cobbleMat(0x87818c, [5, 3]));
-    platform.position.y = 0.025;
+    const court = pathMat('cobble', [.84, .8, .9], 'earth');
+    const platform = new THREE.Mesh(new THREE.PlaneGeometry(31, 21), court);
+    platform.rotation.x = -Math.PI / 2;
+    platform.position.y = 0.055;
+    platform.renderOrder = wearEdges(court, .055, 'both');
     platform.userData.ground = true;
     g.add(platform);
     // dos hileras de columnas (algunas rotas)
@@ -683,28 +693,24 @@ export class Environment {
   }
 
   private rock(x: number, z: number, rng: () => number, color = 0x7a7d80): void {
-    const rock = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1, 0),
-      crackedStoneMat(color),
-    );
+    const rock = new THREE.Mesh(this.boulders[Math.floor(rng() * 3)], this.finishes(`rock-${color}`, () => crackedStoneMat(color)));
     const s = 0.5 + rng() * 1.2;
     rock.scale.set(s, s * (0.6 + rng() * 0.5), s);
     rock.position.set(x, s * 0.3, z);
-    rock.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
+    rock.rotation.set((rng() - .5) * .5, rng() * Math.PI * 2, (rng() - .5) * .5);
     this.scene.add(rock);
   }
 
   // ── Pueblo: ciudad viva — plaza de adoquín, barriles/sacos/heno, árboles ─────
   private populatePueblo(z: Zone, rng: () => number): void {
     // A worn, irregular court leaves broad approaches to the NPCs and the gate.
-    const outline = [[-12,-17],[11,-17],[14,-12],[13,-6],[16,-3],[15,6],[11,10],[9,17],[-9,17],[-12,11],[-15,6],[-14,-5],[-13,-11]];
-    const shape = new THREE.Shape(outline.map(([x,z])=>new THREE.Vector2(x,-z)));
-    const geometry = new THREE.ShapeGeometry(shape);
+    // El plano sobra 1.5 por lado: el borde visible lo recorta la máscara, no la malla.
+    const geometry = new THREE.PlaneGeometry(34, 37);
     const positions = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
-    for (let i=0;i<positions.count;i++) uv.setXY(i,(positions.getX(i)+15)/31,(positions.getY(i)+17)/34);
-    const plaza = new THREE.Mesh(geometry, texturedMaterial('cobble', {
-      color: 0x8a8b83, tint: 0xa9afb0, repeat: [10,11], roughness: .9, bumpScale: .035,
-    }));
+    for (let i=0;i<positions.count;i++) uv.setXY(i,(positions.getX(i)+17)/34,(positions.getY(i)+18.5)/37);
+    const court = pathMat('cobble', [1.05, 1.02, .96], 'grass');
+    const plaza = new THREE.Mesh(geometry, court);
+    plaza.renderOrder = wearEdges(court, .06, 'both', PLAZA_OUTLINE.map(([x, z]) => [(x + 17) / 34, (-z + 18.5) / 37] as const));
     plaza.name = 'fortress-courtyard';
     plaza.rotation.x = -Math.PI / 2;
     // El camino entra en la plaza a y=0.03: separar los planos evita z-fighting.
@@ -838,10 +844,11 @@ export class Environment {
 
   /** Arbusto: cúpula de icosaedro achatada. */
   private bush(x: number, z: number, rng: () => number, color: number): void {
-    const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7 + rng() * 0.5, 0), foliageMat(color));
-    bush.scale.y = 0.7;
+    const bush = new THREE.Mesh(crownGeometry(26), this.finishes(`bush-${color}`, () => leafMat(color === 0x35722f ? 0x7f8d5c : 0x919a64)));
+    const size = 0.75 + rng() * 0.5;
+    bush.scale.set(size, size * .8, size);
     bush.position.set(x, 0.4, z);
-    bush.rotation.set(rng(), rng(), rng());
+    bush.rotation.set((rng() - .5) * .3, rng() * Math.PI * 2, (rng() - .5) * .3);
     this.scene.add(bush);
     this.swayers.push({ o: bush, phase: rng() * Math.PI * 2, amt: 0.03 + rng() * 0.03 });
   }
@@ -875,7 +882,7 @@ export class Environment {
     }
     // Cristales violeta (acento) que brillan tenue.
     const crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x9b7fd4, emissive: 0x6a4fb0, emissiveIntensity: 0.6, flatShading: true,
+      color: 0xa88be6, emissive: 0x7a55e0, emissiveIntensity: 1.5, flatShading: true, roughness: .2,
     });
     for (let i = 0; i < 16; i++) {
       const [x, zz] = this.spot(z, rng);
@@ -883,6 +890,8 @@ export class Environment {
       cr.position.set(x, 0.6, zz);
       cr.rotation.y = rng() * Math.PI;
       cr.scale.setScalar(0.7 + rng() * 1.1);
+      cr.scale.y *= 1.9; cr.position.y = .9; cr.rotation.z = (rng() - .5) * .5;
+      cr.userData.fire = { flame: 0, halo: 1.7, color: 0x8f6cff, power: 16, range: 10 };
       this.scene.add(cr);
     }
     for (let i = 0; i < 14; i++) {
@@ -896,19 +905,9 @@ export class Environment {
     const deadMat = woodMat(0x3b322c);
     for (let i = 0; i < 34; i++) {
       const [x, zz] = this.spot(z, rng);
-      const tree = new THREE.Group();
-      const h = 2.5 + rng() * 2;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, h, 6), deadMat);
-      trunk.position.y = h / 2;
-      tree.add(trunk);
-      // Un par de ramas peladas.
-      for (let b = 0; b < 3; b++) {
-        const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.2, 5), deadMat);
-        branch.position.y = h * (0.6 + rng() * 0.3);
-        branch.rotation.z = (rng() - 0.5) * 1.6;
-        branch.rotation.y = rng() * Math.PI;
-        tree.add(branch);
-      }
+      const h = 4 + rng() * 3.2;
+      const tree = new THREE.Mesh(this.deadTrees[i % 3], deadMat);
+      tree.scale.setScalar(h); tree.rotation.y = rng() * Math.PI * 2;
       tree.position.set(x, 0, zz);
       this.scene.add(tree);
       this.swayers.push({ o: tree, phase: rng() * Math.PI * 2, amt: 0.012 + rng() * 0.016 });
@@ -923,8 +922,10 @@ export class Environment {
     });
     for (let i = 0; i < 13; i++) {
       const [x, zz] = this.spot(z, rng);
-      const r = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + rng() * 0.4, 0), emberRock);
-      r.position.set(x, 0.4, zz);
+      const r = new THREE.Mesh(this.boulders[i % 3], emberRock);
+      r.scale.setScalar(0.5 + rng() * 0.5);
+      r.position.set(x, 0.3, zz);
+      if (i % 2) r.userData.fire = { flame: 0, halo: 1.5, color: 0xff6a2a, power: 14, range: 9 };
       this.scene.add(r);
     }
     this.addEmbers(z);
@@ -969,20 +970,22 @@ export class Environment {
     this.scene.add(throne);
   }
 
-  /** Cono/pino low-poly reutilizable (trunk + 2 copas). */
+  private readonly shared = new Map<string, THREE.MeshStandardMaterial>();
+  /** Un material por acabado: cientos de props comparten el mismo programa y texturas. */
+  private finishes(key: string, make: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    let material = this.shared.get(key);
+    if (!material) { material = make(); this.shared.set(key, material); }
+    return material;
+  }
+
+  /** Conífera: tronco con raíces y pisos de ramas; geometría compartida. */
   private conifer(x: number, z: number, rng: () => number, leaf: number, trunkColor: number): void {
     const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.3, 0.42, 2, 6),
-      woodMat(trunkColor, [1, 3]),
-    );
-    trunk.position.y = 1;
-    const leafMat = foliageMat(leaf, [3, 2]);
-    const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.7, 2.4, 7), leafMat);
-    c1.position.y = 2.9;
-    const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.9, 7), leafMat);
-    c2.position.y = 4.1;
-    tree.add(trunk, c1, c2);
+    const trunk = new THREE.Mesh(this.pineTrunk, this.finishes(`pine-trunk-${trunkColor}`, () => woodMat(trunkColor, [2, 5])));
+    trunk.position.y = 2.1;
+    const needles = new THREE.Mesh(pineGeometry(), this.finishes(`pine-${leaf}`, () =>
+      needleMat(leaf === 0x2f6b34 ? 0x8f9c78 : 0xa3ab80)));
+    tree.add(trunk, needles);
     tree.scale.setScalar(0.8 + rng() * 0.7);
     tree.position.set(x, 0, z);
     tree.rotation.y = rng() * Math.PI * 2;
@@ -990,17 +993,26 @@ export class Environment {
     this.swayers.push({ o: tree, phase: rng() * Math.PI * 2, amt: 0.018 + rng() * 0.022 });
   }
 
-  /** Esfera emissiva + point light para fogatas/braseros/cristales de acento. */
+  /** Brasero de hierro con fuego vivo (la luz la reparte WorldLights). */
   private addGlow(x: number, z: number, color: number, intensity: number): void {
-    const orb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.4, 10, 10),
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1 }),
-    );
-    orb.position.set(x, 0.8, z);
-    this.scene.add(orb);
-    const light = new THREE.PointLight(color, intensity, 18, 2);
-    light.position.set(x, 1.6, z);
-    this.scene.add(light);
+    const brazier = new THREE.Group();
+    const iron = this.finishes('brazier-iron', () => metalMat(0x4a4642));
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(.55, .3, .38, 10, 1, true), iron);
+    iron.side = THREE.DoubleSide; bowl.position.y = .82;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(.55, .05, 6, 14), iron);
+    rim.rotation.x = Math.PI / 2; rim.position.y = 1.01;
+    const coals = new THREE.Mesh(new THREE.SphereGeometry(.46, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .42, 1),
+      this.finishes('brazier-coals', () => new THREE.MeshStandardMaterial({ color: 0x2a1410, emissive: 0xff4a12, emissiveIntensity: 1.3, roughness: 1, flatShading: true })));
+    coals.position.y = .84;
+    brazier.add(bowl, rim, coals);
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2, leg = new THREE.Mesh(new THREE.CylinderGeometry(.04, .05, .95, 5), iron);
+      leg.position.set(Math.cos(a) * .42, .45, Math.sin(a) * .42); leg.rotation.set(Math.sin(a) * .22, 0, -Math.cos(a) * .22);
+      brazier.add(leg);
+    }
+    brazier.position.set(x, 0, z);
+    brazier.userData.fire = { flame: 1.5, halo: 2.6, color, power: 60 * intensity + 14, range: 18, lift: .95 };
+    this.scene.add(brazier);
   }
 
   /** Sistema de partículas de brasas ascendentes para el Yermo. */
@@ -1018,7 +1030,7 @@ export class Environment {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.PointsMaterial({
-      color: 0xff7a3c, size: 0.35, transparent: true, opacity: 0.85,
+      color: 0xff7a3c, size: 0.42, transparent: true, opacity: 0.95, map: softSprite(),
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.embers = new THREE.Points(geo, mat);
@@ -1035,12 +1047,29 @@ export class Environment {
     this.castillo?.update(ring, warning);
   }
 
+  /**
+   * Agrupa la escenografía ya construida. Aparte del constructor porque deja de
+   * haber una malla por estructura: llamar una vez, antes del primer frame.
+   */
+  optimize(): void {
+    const skip = new Set<THREE.Object3D>();
+    if (this.castillo) skip.add(this.castillo.root); // sus anillos se derrumban
+    // El viento de copas y pinos ya vive en el shader; sólo se mecen aparte las ramas secas.
+    for (let i = this.swayers.length - 1; i >= 0; i--) {
+      const { o } = this.swayers[i];
+      o.rotation.z = 0;
+      this.swayers.splice(i, 1);
+    }
+    this.mapScenery.push(...batchStatic(this.scene, this.mapScenery, skip));
+    this.visibleMap = '';
+  }
+
   updateMood(x: number, z: number, dt: number): void {
-    // Etapa 18: el sol (y su cámara de sombra) siguen al jugador para mantener el
-    // frustum de sombras acotado a su alrededor. Ángulo de "hora dorada" (SUN_DIR).
-    this.sun.position.set(x + SUN_DIR.x * 90, SUN_DIR.y * 90, z + SUN_DIR.z * 90);
-    this.sunTarget.position.set(x, 0, z);
-    this.sunTarget.updateMatrixWorld();
+    // El sol y su cámara de sombra siguen al jugador, en pasos de un texel para que
+    // los bordes de sombra no tiemblen al caminar.
+    this.followSun(x, z - 9);
+    worldUniforms.adenTime.value = (worldUniforms.adenTime.value + dt) % 3600;
+    worldUniforms.adenFocus.value.set(x, z);
 
     const zone = zoneAt(x, z);
     this.atmosphere.update(dt, zone.id);
@@ -1048,8 +1077,17 @@ export class Environment {
       this.visibleMap=zone.id;
       for(const entry of this.mapScenery)entry.object.visible=entry.mapId===zone.id;
     }
-    const b = zone.id === 'pueblo' ? FORTRESS_BIOME : zone.biome;
-    const k = Math.min(1, dt * 1.5); // rapidez de transición
+    const mood = zoneMood(zone.id);
+    // El primer frame toma la luz de la zona sin transición desde el pueblo.
+    const k = this.moodReady ? Math.min(1, dt * 1.5) : 1;
+    this.moodReady = true;
+    this.lights.update(dt, zone.id, x, z);
+    const quality = this.scene.userData.quality as { grass: number; shadow: number } | undefined;
+    this.grass.update(zone.id, quality?.grass ?? 1);
+    if (quality && this.sun.shadow.mapSize.x !== quality.shadow) {
+      this.sun.shadow.mapSize.set(quality.shadow, quality.shadow);
+      this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    }
 
     // Viento: mece suavemente árboles y matas (dos armónicos → ráfagas irregulares).
     this.swayT += dt;
@@ -1060,33 +1098,49 @@ export class Environment {
     // Motas ambientales: siguen al jugador, ascienden/derivan y se tintan por bioma.
     this.motesGroup.position.set(x, 0, z);
     if (this.motes) {
+      const style = mood.moteStyle;
+      const drift = style === 'ceniza' ? -.45 : style === 'brasas' ? 1.1 : style === 'luciernagas' ? .08 : .22;
       const pos = this.motes.geometry.getAttribute("position") as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) + dt * 0.35;
+        let y = pos.getY(i) + dt * drift;
         let mx = pos.getX(i) + Math.sin(this.swayT * 0.5 + i) * dt * 0.25;
+        if (y < 0) y = 14;
         if (y > 14) { y = 0; mx = (Math.sin(i * 12.9898) * 43758.5) % 1 * 56 - 28; }
         pos.setY(i, y);
         pos.setX(i, mx);
       }
       pos.needsUpdate = true;
       const mat = this.motes.material as THREE.PointsMaterial;
-      mat.color.lerp(new THREE.Color(b.accent).lerp(new THREE.Color(0xffffff), 0.45), k * 0.5);
+      mat.color.lerp(this.tone.setHex(mood.motes), k);
+      const pulse = style === 'luciernagas' ? .75 + .25 * Math.sin(this.swayT * 1.7) : style === 'polvo' ? .3 : style === 'ceniza' ? .4 : .85;
+      mat.opacity += (pulse - mat.opacity) * Math.min(1, dt * 3);
     }
 
-    this.fog.color.lerp(new THREE.Color(b.fog), k);
+    this.fog.color.lerp(this.tone.setHex(mood.fog), k);
     this.bgColor.copy(this.fog.color);
-    this.curFogNear += (b.fogNear - this.curFogNear) * k;
-    this.curFogFar += (b.fogFar - this.curFogFar) * k;
+    this.curFogNear += (mood.fogNear - this.curFogNear) * k;
+    this.curFogFar += (mood.fogFar - this.curFogFar) * k;
     this.fog.near = this.curFogNear;
     this.fog.far = this.curFogFar;
 
-    const targetSun = SUN_INTENSITY[zone.id] ?? 0.8;
-    this.curSun += (targetSun - this.curSun) * k;
+    this.curSun += (mood.sunPower - this.curSun) * k;
     this.sun.intensity = this.curSun;
-    // La luz hemisférica también toma el tinte del bioma (cielo).
-    this.hemi.color.lerp(new THREE.Color(b.fog).lerp(new THREE.Color(0xb9d2ed), 0.65), k * 0.6);
-    // Dungeon silhouettes must remain readable against the cold stone, including unlit sides.
-    this.hemi.intensity += ((['cripta','marismas','monasterio'].includes(zone.id) ? 1.65 : 1.05) - this.hemi.intensity) * k;
+    this.sun.color.lerp(this.tone.setHex(mood.sun), k);
+    this.hemi.color.lerp(this.tone.setHex(mood.sky), k);
+    this.hemi.groundColor.lerp(this.tone.setHex(mood.ground), k);
+    this.hemi.intensity += (mood.fill - this.hemi.intensity) * k;
+    imageMood.exposure += (mood.exposure - imageMood.exposure) * k;
+    imageMood.saturation += (mood.saturation - imageMood.saturation) * k;
+    // Los tintes del revelado se aplican ya en espacio de pantalla.
+    imageMood.shadowTint.lerp(this.tone.setHex(mood.shadowTint, THREE.LinearSRGBColorSpace), k);
+    imageMood.lightTint.lerp(this.tone.setHex(mood.lightTint, THREE.LinearSRGBColorSpace), k);
+    worldUniforms.adenClouds.value += (mood.clouds - worldUniforms.adenClouds.value) * k;
+    if (this.skyMesh) {
+      this.skyMesh.position.set(x, 0, z);
+      const sky = (this.skyMesh.material as THREE.ShaderMaterial).uniforms;
+      sky.zenith.value.lerp(this.tone.setHex(mood.sky), k); sky.horizon.value.copy(this.fog.color);
+      sky.sunColor.value.copy(this.sun.color); sky.overcast.value = worldUniforms.adenClouds.value;
+    }
 
     // Brasas del Yermo: ascienden y se reciclan al llegar arriba.
     if (this.embers) {
@@ -1098,5 +1152,17 @@ export class Environment {
       }
       pos.needsUpdate = true;
     }
+  }
+
+  private readonly tone = new THREE.Color();
+  private readonly sunRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
+  private readonly sunUp = new THREE.Vector3().crossVectors(SUN_DIR, this.sunRight).normalize();
+  private followSun(x: number, z: number): void {
+    const texel = SHADOW_HALF * 2 / this.sun.shadow.mapSize.x, target = this.sunTarget.position.set(x, 0, z);
+    const right = target.dot(this.sunRight), up = target.dot(this.sunUp);
+    target.addScaledVector(this.sunRight, Math.round(right / texel) * texel - right)
+      .addScaledVector(this.sunUp, Math.round(up / texel) * texel - up);
+    this.sun.position.copy(target).addScaledVector(SUN_DIR, 90);
+    this.sunTarget.updateMatrixWorld();
   }
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AUTHORED_STRUCTURES } from '@aden/shared';
-import { stoneMat, metalMat, woodMat } from './textures.js';
+import { stoneMat, metalMat, pathMat, wearEdges, woodMat } from './textures.js';
 
 /** Solid walls use the same footprints as server navigation. */
 export function addMonasteryEnvironment(scene: THREE.Scene): void {
@@ -11,10 +11,10 @@ export function addMonasteryEnvironment(scene: THREE.Scene): void {
     wall.position.set(p.x,p.height/2,p.z); wall.castShadow=true; wall.receiveShadow=true;
     wall.userData.structureId=p.id; root.add(wall);
   }
-  const paving=stoneMat(0xb1ac98,[14,14]);
   // Crossings sit above the main path, below the combat warnings at y=.12.
   for (const [x,z,w,d,y] of [[1200,450,9,102,.045],[1200,460,65,9,.075],[1180,434,36,7,.075],[1200,401,36,23,.075]]) {
-    const path=new THREE.Mesh(new THREE.PlaneGeometry(w,d),paving);
+    const paving=pathMat('stone',[.95,.93,.86],'grass');
+    const path=new THREE.Mesh(new THREE.PlaneGeometry(w+1,d+1),paving); path.renderOrder=wearEdges(paving,y,'both');
     path.rotation.x=-Math.PI/2; path.position.set(x,y,z); path.receiveShadow=true; path.userData.ground=true; root.add(path);
   }
   const iron=metalMat(0x555e59), wood=woodMat(0x786f59,[1,2]);

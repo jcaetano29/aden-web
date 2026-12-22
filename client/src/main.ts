@@ -1,4 +1,5 @@
 import { AdventureTracker } from "./render/AdventureTracker.js";
+import { ObjectiveBeacon } from './render/ObjectiveBeacon.js';
 import { NPCS, chooseHealthPotion, sideChainForNpc, sideChainStep, campaignRoleNow, encounterCoolFor, encounterInterruptFor, ammoSkillBlock, inInvasionArea, invasionProtected, nextCastle, CASTLE_MAP, CHAOS_SEAL } from '@aden/shared';
 import { campaignDialog } from './render/campaignDialog.js';
 import { sideChainDialog } from './render/sideChainDialog.js';
@@ -15,6 +16,8 @@ import { disposeItemModels,configureWeaponModels } from './render/ItemModels.js'
 import { CharacterFactory } from "./render/CharacterFactory.js";
 import { Nameplates } from "./render/Nameplates.js";
 import { DamageNumbers } from "./render/DamageNumbers.js";
+import { combatFeedback } from './render/combatFeedback.js';
+import { RewardFeed } from './render/RewardFeed.js';
 import { Hud } from "./render/Hud.js";
 import { SkillBar } from "./render/SkillBar.js";
 import { InventoryPanel } from "./render/InventoryPanel.js";
@@ -35,6 +38,7 @@ import { Merchant } from "./render/Merchant.js";
 import { ServiceNpc } from "./render/ServiceNpc.js";
 import { ShopPanel } from "./render/ShopPanel.js";
 import { ClassSelect, type LoginMode } from "./render/ClassSelect.js";
+import { SupportPanel } from "./render/SupportPanel.js";
 import { Minimap } from "./render/Minimap.js";
 import { StoryCard } from "./render/StoryCard.js";
 import { classAdvice, npcStory } from "@aden/shared";
@@ -57,10 +61,14 @@ import { ScreenShake } from "./render/ScreenShake.js";
 import { MODEL_NAMES, MOB_MODEL_NAMES, modelForClass, modelForTemplate } from "./assets/manifest.js";
 import { availableSkills, getItem, getQuest, TOWN, distance2D, getClass, getSkill, zoneAt, getZone, respawnForTemplate, getWorldObject, OBJECT_INTERACT_RANGE, SMITH_STOCK, getNpc, TOWN_SERVICE_RADIUS, HEAL_COST_GOLD, getBounty, firstBountyId, type Attribute } from "@aden/shared";
 
+const TOWN_MAP = 'pueblo';
+
 async function main() {
   injectTheme(); // sistema de diseño (fuentes, tokens, clases) — antes de crear cualquier panel
+  const supportPanel = new SupportPanel();
+  window.addEventListener('pagehide', event => { if (!event.persisted) supportPanel.dispose(); });
   const factory=new CharacterFactory();
-  const classSelect=new ClassSelect(document.body,factory,{loadAssets:async()=>{await Promise.all([preloadMaterialAtlas(),factory.preloadHeroes(),factory.preload([...MODEL_NAMES,...MOB_MODEL_NAMES])]);configureWeaponModels(factory.weaponModels);}});
+  const classSelect=new ClassSelect(document.body,factory,{onSupport:()=>supportPanel.open(),loadAssets:async()=>{await Promise.all([preloadMaterialAtlas(),factory.preloadHeroes(),factory.preload([...MODEL_NAMES,...MOB_MODEL_NAMES])]);configureWeaponModels(factory.weaponModels);}});
   const firstLogin=classSelect.create();
   await classSelect.ready;
   const app = document.getElementById("app")!;
@@ -68,7 +76,13 @@ async function main() {
   const environment = new Environment(renderer.scene); // biomas por zona, niebla dinámica, props
 
 
+  environment.optimize();
   const ambient = new AmbientLife(renderer.scene, factory);
+  void renderer.warmUp(() => {
+    ambient.update(0, TOWN_MAP);
+    environment.updateMood(TOWN.x, TOWN.z + 14, 0);
+    renderer.followTarget(TOWN.x, TOWN.z + 14, 1);
+  });
 
   const nameplates = new Nameplates();
   const views = new EntityViews(renderer.scene, factory, nameplates);
@@ -84,7 +98,11 @@ async function main() {
   window.addEventListener('pagehide', event => { if (!event.persisted) audioPanel.dispose(); });
   const screenShake = new ScreenShake();
   const hud = new Hud();
+  const rewards = new RewardFeed();
+  window.addEventListener('pagehide', event => { if (!event.persisted) rewards.dispose(); });
   const adventure = new AdventureTracker();
+  const objectiveBeacon = new ObjectiveBeacon(renderer.scene, renderer.camera);
+  window.addEventListener('pagehide', event => { if (!event.persisted) objectiveBeacon.dispose(); });
   const hazards = new HazardViews(renderer.scene);
   const skillBar = new SkillBar();
   const npc = new Npc(renderer.scene, renderer.css2d, factory);
@@ -143,7 +161,7 @@ async function main() {
   tradePanel.mount(document.body);
   const leaderboardPanel = new LeaderboardPanel();
   leaderboardPanel.mount(document.body);
-  const progressPanel = new ProgressPanel((title) => net.sendSetTitle(title));
+  const progressPanel = new ProgressPanel((title) => net.sendSetTitle(title), () => supportPanel.open());
   progressPanel.mount(document.body);
   // Etapa 21: panel de atributos (tecla C).
   const statsPanel = new StatsPanel((attr: Attribute) => net.sendAllocateStat(attr), document.body, () => net.sendResetAttributes());
@@ -217,56 +235,34 @@ async function main() {
       if (id === currentTargetId) currentTargetId = null;
     },
     onDamage: (ev) => {
-      // Feedback en el objetivo: puede ser un mob (auto-attack/Power Strike
-      // del jugador) o un jugador (contraataque de un mob) — nunca ambos.
-      if (views.hasMob(ev.targetId)) {
-        // Si es un esquive, no llamar a onMobDamage (no hay animación de daño)
-        if (!ev.dodged) {
-          views.onMobDamage(ev.targetId);
+      const mob = views.hasMob(ev.targetId);
+      const pos = mob ? views.mobWorldPosition(ev.targetId) : views.playerWorldPosition(ev.targetId);
+      const feedback = combatFeedback(ev, net.sessionId, pos !== null);
+      // Damage is broadcast to the whole room, including entities in other maps.
+      if (!feedback || !pos) return;
+      if (!ev.dodged) {
+        if (!ev.periodic) {
+          if (mob) views.onMobDamage(ev.targetId);
+          else views.onPlayerDamage(ev.targetId);
         }
-        const pos = views.mobWorldPosition(ev.targetId);
-        if (pos) {
-          if (ev.dodged) {
-            damageNumbers.spawnText(pos, "¡Esquivado!", "#2ecc40");
-          } else {
-            damageNumbers.spawn(pos, ev.amount);
-          }
-        }
-      } else if (views.hasPlayer(ev.targetId)) {
-        if (!ev.dodged) {
-          views.onPlayerDamage(ev.targetId);
-        }
-        const pos = views.playerWorldPosition(ev.targetId);
-        if (pos) {
-          if (ev.dodged) {
-            damageNumbers.spawnText(pos, "¡Esquivado!", "#2ecc40");
-          } else {
-            damageNumbers.spawn(pos, ev.amount);
-          }
-        }
+        damageNumbers.spawn(pos, ev.amount, feedback);
+        if (feedback.defeated) damageNumbers.spawnText(pos.clone().add(new THREE.Vector3(0, 1.1, 0)), '✦ Derrotado', '#f6dfa1');
+      } else if (feedback.perspective !== 'nearby') {
+        damageNumbers.spawnText(pos, feedback.perspective === 'incoming' ? '¡Esquivaste!' : '¡Esquivado!', '#a6dfbd');
       }
-      // Animación de ataque en el ATACANTE (mob o jugador), vía attackerId.
       if (!ev.skillId && !ev.periodic) views.playAttackerAnim(ev.attackerId);
-      // Audio + screen shake: esquive silba, te pegan duele más (shake grande),
-      // pegar/ver pegar a otro es un impacto chico.
-      if (ev.dodged) {
-        audio.play("dodge");
-      } else if (ev.targetId === net.sessionId) {
-        audio.play("hurt");
-        screenShake.addTrauma(0.5);
-      } else {
-        audio.play("hit");
-        screenShake.addTrauma(0.18);
-      }
+      if (feedback.sound) audio.play(feedback.sound);
+      if (feedback.trauma) screenShake.addTrauma(feedback.trauma);
     },
     onDeath: (entityId) => {
       if (views.hasMob(entityId)) {
+        const pos = views.mobWorldPosition(entityId), self = views.selfPosition();
+        if (pos && self && Math.hypot(pos.x - self.x, pos.z - self.z) < 20) audio.play('die');
         views.onMobDeath(entityId);
         if (entityId === currentTargetId) {
           currentTargetId = null;
           views.setTargetHighlight(null);
         }
-        audio.play("die");
       } else if (views.hasPlayer(entityId)) {
         views.onPlayerDeath(entityId);
         if (entityId === currentTargetId) {
@@ -276,21 +272,21 @@ async function main() {
       }
     },
     onLevelUp: (level, learned) => {
-      hud.flashLevelUp(level);
       audio.play("levelup");
-      screenShake.addTrauma(0.5);
-      hud.toast("✦ +3 puntos de atributo — repartilos con C", "#ffd54f", 3200);
-      // Etapa 22: reconstruir la barra con las skills aprendidas y avisar las nuevas.
+      // Group the confirmed unlocks so one reward cannot overwrite the next.
       const learnedIds = availableSkills(className, level, net.getLearnedTomes(), net.getEquipment().weapon);
       skillInput.setSkills(learnedIds);
       skillBar.setSkills(learnedIds);
+      const unlocks: string[] = [];
       for (const id of learned) {
         try {
           const slot = learnedIds.indexOf(id);
           const control = slot >= 0 && slot < 6 ? `tecla ${slot + 1}` : "clic en la barra";
-          hud.toast(`✨ ¡Aprendiste ${getSkill(id).name}! (${control})`, "#a0e0ff", 4000);
+          unlocks.push(`${getSkill(id).name} (${control})`);
         } catch { /* skill desconocida */ }
       }
+      rewards.push({ id: `level:${level}`, kind: 'level', title: `Nivel ${level}`,
+        detail: `${unlocks.length ? `Aprendiste ${unlocks.join(' · ')}.\n` : ''}Repartí tus nuevos puntos de atributo con C.` });
     },
     onBossKilled: (ev) => {
       hud.toast(`⚔ ¡La guild [${ev.guildTag}] abatió al ${ev.bossName}!`, "#ff5252");
@@ -298,14 +294,16 @@ async function main() {
       screenShake.addTrauma(0.7);
     },
     onDailyReset: (ev) => {
-      hud.toast(`🔥 ¡Día ${ev.streak}! +${ev.reward} oro · Diaria: ${ev.dailyDesc}`, "#ffd54f", 3800);
+      rewards.push({ id: `daily:${ev.streak}`, kind: 'daily', title: `Día ${ev.streak} · +${ev.reward} oro`, detail: ev.dailyDesc });
     },
     onDailyComplete: (ev) => {
-      hud.toast(`✅ ¡Misión diaria completada! +${ev.rewardGold} oro`, "#4fd14f", 3200);
+      rewards.push({ id: `daily-complete:${Date.now()}`, kind: 'daily', title: 'Misión diaria completada',
+        detail: `+${ev.rewardGold} oro · +${ev.rewardExp} experiencia\nTu crónica te espera en T.` });
       audio.play("levelup");
     },
     onAchievement: (ev) => {
-      hud.toast(`🏆 ¡Logro: ${ev.name}!${ev.title ? ` — Título «${ev.title}»` : ""}`, "#ffd54f", 3800);
+      rewards.push({ id: `achievement:${ev.id}`, kind: 'achievement', title: ev.name,
+        detail: ev.title ? `Título «${ev.title}» desbloqueado. Lucilo desde T.` : 'Registrado en tu crónica. Consultala con T.' });
       audio.play("levelup");
     },
     onWorldAnnounce: (ev) => {
@@ -791,7 +789,9 @@ async function main() {
       else if (selfCombat && panel.isOpen()) panel.updateGold(selfCombat.gold);
     });
     const objective = selfCombat ? adventure.update(selfCombat) : undefined;
-    minimap.update(net.getMinimapEntities(), net.getAdventureTarget() ?? objective);
+    const trackedObjective = net.getAdventureTarget() ?? objective;
+    objectiveBeacon.update(trackedObjective, !!selfCombat && !selfCombat.dead, dt);
+    minimap.update(net.getMinimapEntities(), trackedObjective);
     // Barra del jefe en pantalla + contador de reaparición (Etapa 14).
     bossBar.update(net.getBossState(), bossRespawnMs);
     if (selfCombat) {
@@ -857,6 +857,9 @@ async function main() {
     requestAnimationFrame(loop);
   }
   loop();
+  // Let the first world frame compile and paint before the welcome reward's
+  // reading timer starts. Shader warm-up can be slow on a first visit.
+  requestAnimationFrame(() => rewards.start());
 }
 
 /**

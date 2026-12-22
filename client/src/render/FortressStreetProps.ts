@@ -61,11 +61,13 @@ export function createFortressLantern(x: number, z: number): THREE.Group {
   windows.castShadow = false;
   let amber = materials.get('lantern-amber');
   if (!amber) {
-    amber = new THREE.MeshStandardMaterial({ color: 0xffce79, emissive: 0xe99432, emissiveIntensity: .75, roughness: .7 });
+    amber = new THREE.MeshStandardMaterial({ color: 0xffce79, emissive: 0xe99432, emissiveIntensity: 2.2, roughness: .7 });
     materials.set('lantern-amber', amber);
   }
   const core = batch(group, 'lantern-amber-core', [new THREE.SphereGeometry(.095, 8, 6).scale(.7, 1.6, .7).translate(.66, 2.95, 0)], amber);
   core.castShadow = false;
+  core.userData.fireCenter = true;
+  core.userData.fire = { flame: 0, halo: 1.5, color: 0xffb35c, power: 22, range: 12 };
   return group;
 }
 

@@ -1,6 +1,7 @@
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { woodMat, metalMat, crackedStoneMat } from "./textures.js";
 import * as THREE from "three";
+import { addLight, removeLight, type FireSource } from "./WorldLights.js";
 
 export interface WorldObjectSnapshot {
   id: string;
@@ -18,7 +19,7 @@ interface OView {
   /** partes que reaccionan al estado (tapa del cofre, orbe del santuario, cuerpo del barril). */
   lid?: THREE.Object3D;
   glow?: THREE.Mesh;
-  light?: THREE.PointLight;
+  light?: FireSource;
   active: boolean;
   pulse: number;
 }
@@ -44,7 +45,7 @@ export class WorldObjectViews {
       v.root.name = first ? "Sello de la Primera Llama" : "Sello de la Segunda Llama";
       const color = first ? 0x77ccff : 0xffb84f;
       if (v.glow) { const material = v.glow.material as THREE.MeshStandardMaterial; material.color.setHex(color); material.emissive.setHex(color); }
-      if (v.light) v.light.color.setHex(color);
+      if (v.light) v.light.color = color;
       if (typeof document !== "undefined") {
         const label = document.createElement("div"); label.textContent = first ? "I · Primera llama" : "II · Segunda llama";
         label.style.cssText = "color:#ffe0a0;font:bold 12px Georgia,serif;text-shadow:0 2px 4px #000;pointer-events:none;white-space:nowrap";
@@ -52,6 +53,7 @@ export class WorldObjectViews {
       }
     }
     v.root.position.set(snap.x, 0, snap.z);
+    if (v.light) { v.light.x = snap.x; v.light.z = snap.z; }
     v.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
     v.root.visible = snap.mapId === this.currentMapId;
     this.scene.add(v.root);
@@ -70,6 +72,7 @@ export class WorldObjectViews {
   remove(id: string): void {
     const v = this.views.get(id);
     if (!v) return;
+    if (v.light) removeLight(v.light);
     this.scene.remove(v.root);
     this.rootToId.delete(v.root);
     this.views.delete(id);
@@ -132,9 +135,7 @@ export class WorldObjectViews {
     const lid = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.35, 1.05), gold);
     lid.position.set(0, 1.0, 0);
     root.add(base, lid);
-    const light = new THREE.PointLight(0xffd54f, 0.5, 6, 2);
-    light.position.set(0, 1.2, 0);
-    root.add(light);
+    const light = addLight({ mapId, x: 0, y: 1.2, z: 0, flame: 0, halo: 0, color: 0xffd54f, power: 9, range: 7 });
     return { root, kind: "chest", mapId, lid, light, active: true, pulse: 0 };
   }
 
@@ -160,9 +161,8 @@ export class WorldObjectViews {
       new THREE.MeshStandardMaterial({ color: 0x66e0ff, emissive: 0x2aa0d0, emissiveIntensity: 1.1 }),
     );
     glow.position.y = 1.7;
-    const light = new THREE.PointLight(0x66e0ff, 0.8, 8, 2);
-    light.position.set(0, 1.7, 0);
-    root.add(pillar, glow, light);
+    const light = addLight({ mapId, x: 0, y: 1.7, z: 0, flame: 0, halo: 0, color: 0x66e0ff, power: 20, range: 10 });
+    root.add(pillar, glow);
     return { root, kind: "shrine", mapId, glow, light, active: true, pulse: 0 };
   }
 
@@ -171,13 +171,13 @@ export class WorldObjectViews {
     v.active = active;
     if (v.kind === "chest" && v.lid) {
       v.lid.rotation.x = active ? 0 : -1.1; // tapa abierta
-      if (v.light) v.light.intensity = active ? 0.5 : 0;
+      if (v.light) v.light.power = active ? 9 : 0;
     } else if (v.kind === "breakable") {
       v.root.visible = v.root.visible && active; // roto → oculto (hasta reaparecer)
       if (v.mapId === this.currentMapId) v.root.visible = active;
     } else if (v.kind === "shrine") {
       if (v.glow) (v.glow.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 1.1 : 0.15;
-      if (v.light) v.light.intensity = active ? 0.8 : 0.1;
+      if (v.light) v.light.power = active ? 20 : 1.5;
     }
   }
 }

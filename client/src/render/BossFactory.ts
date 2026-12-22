@@ -3,7 +3,7 @@ import {defaultAppearance} from '@aden/shared';
 import type {Character} from './CharacterFactory.js';
 import type {ModularHeroFactory} from './ModularHeroFactory.js';
 import {BossParts,sweep,capeGeometry,type V3} from './BossGeometry.js';
-import {createDragonBoss} from './DragonBoss.js';
+import {createDragonBoss,DRAGON_PALETTES} from './DragonBoss.js';
 import {metalMat,clothMat,boneMat,crackedStoneMat} from './textures.js';
 
 interface Regalia {className:string;metal:number;trim:number;cloth:number;glow:number;kind:'king'|'forge'|'specter'|'demon'|'colossus'}
@@ -18,7 +18,7 @@ const regalia:Record<string,Regalia>={
 
 /** Boss-only presentation. Combat templates, hit timing and normal mobs are shared. */
 export function createBossCharacter(templateId:string,heroes:ModularHeroFactory):Character|undefined {
-  if(templateId==='vharzul'||templateId==='crimson_dragon')return createDragonBoss(templateId==='crimson_dragon');
+  if(DRAGON_PALETTES[templateId])return createDragonBoss(DRAGON_PALETTES[templateId]);
   const style=regalia[templateId];if(!style)return undefined;
   const appearance={...defaultAppearance(style.className,'male'),hairStyleId:'none',facialHairId:'none'};
   const hero=heroes.create(style.className,appearance),root=hero.root,parts=new BossParts();

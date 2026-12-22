@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { ProgressPanel } from "./ProgressPanel.js";
+import { SupportPanel } from './SupportPanel.js';
+
+afterEach(() => { document.body.innerHTML = ''; });
 
 function view(over: Partial<Parameters<ProgressPanel["update"]>[0]> = {}) {
   return {
@@ -16,6 +19,27 @@ function view(over: Partial<Parameters<ProgressPanel["update"]>[0]> = {}) {
 }
 
 describe("ProgressPanel", () => {
+  it('offers voluntary support during play and preserves the action across progress updates', () => {
+    const support = new SupportPanel(document.body, { supportUrl: null });
+    const panel = new ProgressPanel(() => {}, () => support.open());
+    panel.mount(); panel.setVisible(true); panel.update(view());
+    const action = document.querySelector<HTMLButtonElement>('[data-progress-support]')!;
+    expect(action).not.toBeNull();
+    panel.update(view({ totalKills: 13 }));
+    expect(document.querySelector('[data-progress-support]')).toBe(action);
+    action.focus(); action.click();
+    expect(document.querySelector<HTMLElement>('[data-support-panel]')!.hidden).toBe(false);
+    support.close();
+    expect(document.activeElement).toBe(action);
+    expect(panel.isVisible()).toBe(true);
+    support.dispose();
+  });
+
+  it('omits the support action when no opener is provided', () => {
+    const panel = new ProgressPanel(() => {}); panel.mount(); panel.setVisible(true);
+    expect(document.querySelector('[data-progress-support]')).toBeNull();
+  });
+
   it("muestra la racha y la misión diaria cuando está visible", () => {
     const panel = new ProgressPanel(() => {});
     panel.mount(document.body);

@@ -2,32 +2,14 @@ import * as THREE from "three";
 import { terrainMat } from "./textures.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { createEnvironmentLight } from './environmentLight.js';
+import { GradeShader, ScenePass } from './ScenePass.js';
+import { QUALITY, QualityGovernor, requestedQuality, type QualityLevel } from './renderQuality.js';
+import { imageMood } from './worldShading.js';
 
-/** Viñeta sutil + tinte cálido en sombras: encuadra la escena, look cinematográfico. */
-const VignetteShader = {
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    offset: { value: 1.08 },
-    darkness: { value: 0.32 },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float offset; uniform float darkness;
-    varying vec2 vUv;
-    void main() {
-      vec4 tex = texture2D(tDiffuse, vUv);
-      vec2 uv = (vUv - 0.5) * offset;
-      float vig = clamp(1.0 - dot(uv, uv) * darkness, 0.0, 1.0);
-      gl_FragColor = vec4(tex.rgb * vig, tex.a);
-    }`,
-};
 import { MAP_BOUNDS, zoneAt } from "@aden/shared";
 import { smoothTowards } from "./motion.js";
 
@@ -41,6 +23,11 @@ export class Renderer {
   private groundZone = 'pueblo';
   private readonly css2dRenderer: CSS2DRenderer;
   private readonly composer: EffectComposer;
+  private readonly scenePass: ScenePass;
+  private readonly grade: ShaderPass;
+  private readonly governor: QualityGovernor;
+  private readonly autoQuality: boolean;
+  private lastFrame = 0;
   // Base de la cámara (sin shake) que `followTarget` suaviza; el shake se suma
   // encima al final de cada frame para no acumularse sobre sí mismo (drift).
   private camBaseX = 0;
@@ -48,9 +35,13 @@ export class Renderer {
   private camBaseZ = 30;
 
   constructor(container: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    const requested = requestedQuality(window.location.search);
+    this.autoQuality = requested === undefined;
+    // En pantallas táctiles arrancamos en media; el resto baja solo si hace falta.
+    this.governor = new QualityGovernor(requested ?? (window.matchMedia?.('(pointer: coarse)').matches ? 1 : 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[this.governor.level].pixelRatio));
     // Etapa 18: sombras suaves + tone mapping cinematográfico (ACES).
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -99,17 +90,20 @@ export class Renderer {
     // Etapa 18: post-proceso — bloom para que emissivos (fuego, santuarios, brasas,
     // VFX de skills) resplandezcan. RenderPass (HDR lineal) → Bloom → OutputPass (tone map + sRGB).
     this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.scenePass = new ScenePass(this.scene, this.camera, QUALITY[this.governor.level].samples);
+    this.composer.addPass(this.scenePass);
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.28, // restrained glow keeps texture detail and silhouettes readable
+      0.34, // restrained glow keeps texture detail and silhouettes readable
       0.6, // radius
-      1.05, // threshold
+      1.0, // threshold
     );
     this.composer.addPass(bloom);
     this.composer.addPass(new OutputPass());
-    // Viñeta final (sobre la imagen ya tone-mapeada) → encuadre cinematográfico.
-    this.composer.addPass(new ShaderPass(VignetteShader));
+    // Revelado final (sobre la imagen ya tone-mapeada): color por zona y viñeta.
+    this.grade = new ShaderPass(GradeShader);
+    this.composer.addPass(this.grade);
+    this.applyQuality();
 
     window.addEventListener("resize", () => this.onResize());
   }
@@ -148,7 +142,49 @@ export class Renderer {
   }
 
   render() {
+    const now = performance.now();
+    if (this.autoQuality && this.governor.sample(now - this.lastFrame)) this.applyQuality();
+    this.lastFrame = now;
+    this.renderer.toneMappingExposure = imageMood.exposure;
+    this.grade.uniforms.saturation.value = imageMood.saturation;
+    this.grade.uniforms.shadowTint.value.copy(imageMood.shadowTint);
+    this.grade.uniforms.lightTint.value.copy(imageMood.lightTint);
     this.composer.render();
+  }
+
+  /**
+   * Compila los shaders de todos los mapas mientras se elige personaje: entrar o
+   * viajar no congela la página ni pone en riesgo la conexión.
+   */
+  async warmUp(prepare: () => void): Promise<void> {
+    prepare();
+    const previous = this.renderer.getRenderTarget();
+    // El programa depende del destino: se compila para el mismo buffer HDR del juego.
+    this.renderer.setRenderTarget(this.scenePass.sceneTarget);
+    const ready = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(previous);
+    try { await ready; } catch (error) { console.warn('No se pudieron precompilar los shaders.', error); }
+    // Un cuadro real detrás del login sube texturas y compila las sombras. Si el
+    // juego ya arrancó, no hace falta.
+    if (this.lastFrame === 0) { prepare(); this.render(); this.lastFrame = 0; }
+  }
+
+  /** Aplica el nivel actual a resolución, antialias, oclusión, sombras y pasto. */
+  private applyQuality(): void {
+    const quality = QUALITY[this.governor.level];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatio));
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.scenePass.setSamples(quality.samples);
+    this.scenePass.ambientOcclusion = quality.ao;
+    this.scene.userData.quality = quality;
+    this.resizeGrade();
+  }
+
+  get qualityLevel(): QualityLevel { return this.governor.level; }
+
+  private resizeGrade(): void {
+    const ratio = this.renderer.getPixelRatio();
+    this.grade.uniforms.texel.value.set(1 / (window.innerWidth * ratio), 1 / (window.innerHeight * ratio));
   }
 
   /**
@@ -193,5 +229,6 @@ export class Renderer {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.css2dRenderer.setSize(window.innerWidth, window.innerHeight);
+    this.resizeGrade();
   }
 }

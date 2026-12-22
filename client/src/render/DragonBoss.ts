@@ -2,11 +2,22 @@ import * as THREE from 'three';
 import type {Character} from './CharacterFactory.js';
 import {BossParts,sweep,type V3} from './BossGeometry.js';
 import {leatherMat,boneMat,metalMat} from './textures.js';
+import {batchChildren} from './batching.js';
 
-export function createDragonBoss(crimson:boolean):Character {
+export interface DragonPalette {hide:number;plates:number;membrane:number;glow:number;ember:number}
+export const DRAGON_PALETTES:Record<string,DragonPalette>={
+  vharzul:{hide:0x39404b,plates:0x62747c,membrane:0x67392e,glow:0xff7424,ember:0xffb454},
+  crimson_dragon:{hide:0x702b33,plates:0x9d4842,membrane:0x843139,glow:0xff7424,ember:0xffb454},
+  young_drake:{hide:0x5a4632,plates:0x8f6f48,membrane:0x7d4a2c,glow:0xff8a2c,ember:0xffc46a},
+  ancient_drake:{hide:0x4a4f3c,plates:0x7f8260,membrane:0x5c4a30,glow:0xd8e04a,ember:0xf2f08a},
+  crypt_warden:{hide:0x3a3f55,plates:0x6d7898,membrane:0x3d4470,glow:0x4fa8ff,ember:0xa8d8ff},
+  magma_wyrm:{hide:0x2c2426,plates:0x5a3a30,membrane:0x7a2a18,glow:0xff4a10,ember:0xff9a3c},
+};
+
+export function createDragonBoss(palette:DragonPalette):Character {
   const root=new THREE.Group(),body=new THREE.Group(),parts=new BossParts();
   body.name='dragon_body';root.add(body);
-  const hide=parts.material(leatherMat(crimson?0x702b33:0x39404b));hide.map?.dispose();hide.map=null;hide.color.set(crimson?0x702b33:0x39404b);hide.roughness=.82;hide.metalness=.07;
+  const hide=parts.material(leatherMat(palette.hide));hide.map?.dispose();hide.map=null;hide.color.set(palette.hide);hide.roughness=.82;hide.metalness=.07;
   // Small overlapping scales keep the organic surface readable under game light.
   const pixels=new Uint8Array(128*128*4);
   for(let y=0;y<128;y++)for(let x=0;x<128;x++) {
@@ -16,10 +27,10 @@ export function createDragonBoss(crimson:boolean):Character {
   }
   const scales=new THREE.DataTexture(pixels,128,128);scales.wrapS=scales.wrapT=THREE.RepeatWrapping;scales.repeat.set(2,2);scales.needsUpdate=true;
   hide.bumpMap?.dispose();hide.map=scales;hide.bumpMap=scales;hide.bumpScale=.028;
-  const plates=parts.material(metalMat(crimson?0x9d4842:0x62747c));plates.metalness=.18;plates.roughness=.72;
+  const plates=parts.material(metalMat(palette.plates));plates.metalness=.18;plates.roughness=.72;
   const horn=parts.material(boneMat(0xc8b58d));
-  const membrane=parts.material(leatherMat(crimson?0x9b3038:0x7a4034));membrane.map?.dispose();membrane.map=null;membrane.color.set(crimson?0x843139:0x67392e);membrane.side=THREE.DoubleSide;
-  const fire=parts.material(new THREE.MeshStandardMaterial({color:0xffb454,emissive:0xff7424,emissiveIntensity:1.7,roughness:.4}));
+  const membrane=parts.material(leatherMat(palette.membrane));membrane.map?.dispose();membrane.map=null;membrane.color.set(palette.membrane);membrane.side=THREE.DoubleSide;
+  const fire=parts.material(new THREE.MeshStandardMaterial({color:palette.ember,emissive:palette.glow,emissiveIntensity:1.7,roughness:.4}));
   const m=(p:THREE.Object3D,n:string,g:THREE.BufferGeometry,mat:THREE.Material,pos:V3=[0,0,0],scale:V3=[1,1,1])=>parts.mesh(p,n,g,mat,pos,scale);
   const sphere=(p:THREE.Object3D,n:string,mat:THREE.Material,pos:V3,scale:V3)=>m(p,n,new THREE.SphereGeometry(1,18,12),mat,pos,scale);
   // Long, deep ribcage, elevated neck and a tapering jaw; no oversized round head.
@@ -42,7 +53,7 @@ export function createDragonBoss(crimson:boolean):Character {
       m(leg,'upper_leg',sweep([[0,0,0],[side*.4,-.43,rear?-.23:.05],[side*.4,-.79,.12]],[.28,.3,.2]),hide);
       m(leg,'shin',sweep([[side*.4,-.77,.12],[side*.42,-1.07,.2],[side*.45,-1.3,.42]],[.19,.14,.18]),plates);
       sphere(leg,'foot',hide,[side*.45,-1.32,.51],[.28,.13,.4]);
-      for(let j=0;j<3;j++)m(leg,'talon',sweep([[side*.25+j*.15,-1.32,.69],[side*.25+j*.15,-1.35,.94],[side*.25+j*.15,-1.37,1.05]],[.065,.045,.001],10,6),horn);
+      for(let j=0;j<3;j++)m(leg,'talon',sweep([[side*(.3+j*.15),-1.32,.69],[side*(.3+j*.15),-1.35,.94],[side*(.3+j*.15),-1.37,1.05]],[.065,.045,.001],10,6),horn);
     }
     const wing=new THREE.Group();wing.name=side===-1?'dragon_wing_left':'dragon_wing_right';wing.position.set(side*.48,1.96,.05);body.add(wing);
     const elbow:V3=[side*1.16,1.02,-.23],tip:V3=[side*3.22,1.47,-.72];
@@ -72,7 +83,10 @@ export function createDragonBoss(crimson:boolean):Character {
     m(body,'dorsal_spine',sweep([[0,y,z],[0,y+.32,z-.09],[0,y+.51,z-.32]],[.13,.08,.002],12,8),horn);
     for(const side of [-1,1])sphere(body,'overlapping_scale',plates,[side*.35,y-.26,z],[.16,.05,.18]);
   }
-  root.userData.visualHeight=3.8;
+  // Cada parte articulada queda en una malla por acabado: de ~130 dibujos a ~25.
+  const joints=[body,head,tail,...body.children.filter(o=>/^dragon_(leg|wing)/.test(o.name))];
+  for(const joint of joints)for(const mesh of batchChildren(joint))parts.adopt(mesh);
+  root.userData.visualHeight=3.8;root.userData.ownPalette=true;
   const mixer=new THREE.AnimationMixer(body),clips:THREE.AnimationClip[]=[];
   const track=(name:string,times:number[],values:number[])=>new THREE.NumberKeyframeTrack(name,times,values);
   for(const [name,duration,amplitude] of [['Idle',3,.045],['Walk',1.2,.12],['Primary_Attack',1,.24],['Hit',.45,.1],['Death',2,0]] as const) {

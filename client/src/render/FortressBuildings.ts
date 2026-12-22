@@ -12,7 +12,7 @@ function materials() {
     iron: texturedMaterial('metal', { color: 0x51565c, tint: 0x777d83, metalness: .65, roughness: .58 }),
     door: texturedMaterial('wood', { color: 0x6c5842, tint: 0x82715b, repeat: [1, 2], roughness: .9 }),
     shadow: new THREE.MeshStandardMaterial({ color: 0x171d23, roughness: 1 }),
-    amber: new THREE.MeshStandardMaterial({ color: 0x8f8060, roughness: .48, emissive: 0xa36a2d, emissiveIntensity: .28 }),
+    amber: new THREE.MeshStandardMaterial({ color: 0x8f8060, roughness: .48, emissive: 0xffa040, emissiveIntensity: .95 }),
     banner: texturedMaterial('cloth', { color: 0x6a3440, tint: 0x9a8586, repeat: [1, 2], roughness: 1 }),
   };
 }

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { NpcRole } from "@aden/shared";
 import type { Character, CharacterFactory } from "./CharacterFactory.js";
+import { batchRig } from "./batching.js";
 
 const MODELS: Record<NpcRole, string> = { elder: "Mage", merchant: "Rogue", healer: "Mage", smith: "Barbarian", captain: "Knight" };
 const FINISHES: Record<NpcRole, number> = { elder: 0xc0a887, merchant: 0xa5c1b2, healer: 0xe4eee0, smith: 0xc7aa91, captain: 0xb6bdcb };
@@ -93,6 +94,9 @@ export class NpcAppearance {
       add("command_baton", "FistR", new THREE.CylinderGeometry(.017*h,.017*h,.38*h,8), metal, [0,.06,.03]);
     }
   }
+
+  /** Funde ropa y accesorios una vez vestido el personaje. */
+  compact(): void { batchRig(this.root); }
 
   update(dt: number): void {
     this.elapsed += dt;

@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { VEIL_POOLS } from '@aden/shared';
 import { woodMat } from './textures.js';
+import { WaterMaterial } from './LiquidMaterial.js';
 
 /** The water footprints are also authoritative navigation obstacles. */
 export function addVeilEnvironment(scene: THREE.Scene): void {
   const root = new THREE.Group(); root.name = 'marismas-landmarks';
-  const water = new THREE.MeshStandardMaterial({ color: 0x3b6c6b, roughness: .22, metalness: .35 });
   const reed = new THREE.MeshStandardMaterial({ color: 0x879b68, roughness: 1 });
   for (const pool of VEIL_POOLS) {
-    const surface = new THREE.Mesh(new THREE.PlaneGeometry(pool.width, pool.depth), water);
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(pool.width, pool.depth), new WaterMaterial(0x24585a, [pool.width, pool.depth]));
+    surface.renderOrder = -15;
     surface.rotation.x = -Math.PI / 2; surface.position.set(pool.x, .045, pool.z);
     surface.userData.ground = true;
     root.add(surface);

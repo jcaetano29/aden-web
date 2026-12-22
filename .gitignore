@@ -7,3 +7,4 @@ artifacts/materials/
 artifacts/source-models/
 artifacts/bestiary/
 artifacts/audio/
+__pycache__/

@@ -1,7 +1,22 @@
-import { describe, it, expect } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { ScreenShake, MAX_OFFSET } from "./ScreenShake.js";
 
 describe("ScreenShake", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('clears camera motion when the reduced-motion preference changes', () => {
+    const preference = { matches: false };
+    vi.stubGlobal('matchMedia', () => preference);
+    const s = new ScreenShake();
+    s.addTrauma(.8);
+    preference.matches = true;
+    expect(s.update(.016)).toEqual({ x: 0, y: 0 });
+    expect(s.trauma).toBe(0);
+    preference.matches = false;
+    expect(s.update(.016)).toEqual({ x: 0, y: 0 });
+  });
+
   it("sin trauma el offset es cero", () => {
     const s = new ScreenShake();
     expect(s.update(0.016)).toEqual({ x: 0, y: 0 });

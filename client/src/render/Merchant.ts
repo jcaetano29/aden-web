@@ -22,6 +22,7 @@ export class Merchant {
     scene.add(this.object);
 
     this.appearance = new NpcAppearance(factory, "merchant");
+    this.appearance.compact();
     this.object.add(this.appearance.root);
 
     // Indicador "$" flotante: esfera pequeña emissiva dorada sobre la cabeza

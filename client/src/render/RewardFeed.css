@@ -1,0 +1,40 @@
+.reward-feed {
+  --reward-accent: #d9b571;
+  position: fixed;
+  z-index: 1100;
+  left: 50%;
+  bottom: 112px;
+  width: min(390px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 18px 24px 18px 18px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  color: #eee6d3;
+  background: linear-gradient(115deg, #202723f5, #0b1117f7 70%);
+  border: 1px solid #d9b5716b;
+  border-left: 2px solid var(--reward-accent);
+  border-radius: 4px;
+  box-shadow: 0 9px 28px #0008, inset 0 1px #ffffff0b;
+}
+.reward-feed[hidden], .reward-feed [hidden] { display: none; }
+.reward-feed[data-kind="daily"] { --reward-accent: #a6c5ac; border-color: #a6c5ac60; }
+.reward-feed[data-kind="achievement"] { --reward-accent: #b9b2e5; border-color: #b9b2e560; }
+.reward-feed__seal { flex: 0 0 42px; color: var(--reward-accent); }
+.reward-feed__seal svg { display: block; width: 42px; height: 42px; stroke: currentColor; stroke-width: 1.25; }
+.reward-feed__copy { min-width: 0; }
+.reward-feed__caption { color: var(--reward-accent); font: 600 9px/1.4 system-ui, sans-serif; letter-spacing: 2px; text-transform: uppercase; }
+.reward-feed__title { margin-top: 4px; font: 600 21px/1.2 var(--aden-font-display, Georgia, serif); text-wrap: balance; overflow-wrap: anywhere; }
+.reward-feed__detail { margin: 7px 0 0; color: #d0d4ce; font: 12px/1.55 system-ui, sans-serif; white-space: pre-line; overflow-wrap: anywhere; }
+.reward-feed__count { position: absolute; right: 9px; top: 9px; color: #aeb3ae; font: 10px/1 system-ui, sans-serif; }
+.reward-feed--arriving { animation: reward-arrive .28s ease-out both; }
+@keyframes reward-arrive { from { opacity: 0; transform: translate(-50%, 9px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 700px) {
+  .reward-feed { top: 68px; bottom: auto; width: min(330px, calc(100vw - 24px)); padding: 13px 20px 13px 14px; gap: 11px; }
+  .reward-feed__title { font-size: 18px; }
+  .reward-feed__seal { flex-basis: 32px; }
+  .reward-feed__seal svg { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .reward-feed--arriving { animation: none; } }

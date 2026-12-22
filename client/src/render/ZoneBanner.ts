@@ -18,7 +18,7 @@ export class ZoneBanner {
   constructor() {
     this.root = document.createElement("div");
     this.root.style.cssText =
-      "position:fixed;top:16%;left:50%;transform:translateX(-50%);z-index:1400;" +
+      "position:fixed;top:max(190px,25vh);left:50%;transform:translateX(-50%);z-index:1400;width:min(680px,calc(100vw - 32px));" +
       "pointer-events:none;text-align:center;opacity:0;transition:opacity 0.6s ease;" +
       "text-shadow:0 2px 12px rgba(0,0,0,0.9);";
 
@@ -28,7 +28,7 @@ export class ZoneBanner {
 
     this.titleEl = document.createElement("div");
     this.titleEl.style.cssText =
-      `font-family:${FONT_DISPLAY};font-weight:700;font-size:46px;color:#fff;letter-spacing:2px;line-height:1.05;` +
+      `font-family:${FONT_DISPLAY};font-weight:700;font-size:clamp(28px,4vw,46px);color:#fff;letter-spacing:2px;line-height:1.05;` +
       "text-shadow:0 2px 12px rgba(0,0,0,0.9),0 0 30px rgba(201,162,75,0.35);";
 
     // Filete dorado decorativo bajo el título.
