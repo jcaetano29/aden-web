@@ -1,5 +1,7 @@
 # Deploy de Aden Web
 
+**Preparación comercial (2026-10-17):** los aportes voluntarios permanecen deshabilitados hasta configurar `VITE_SUPPORT_URL`. Ver [configuración de aportes](docs/supporter-launch.md), [protecciones de cuentas y persistencia](docs/launch-security.md) y [validación de la entrega](docs/launch-readiness.md). En producción usar `NODE_ENV=production`; faltando credenciales de persistencia duradera, las salas rechazan su inicialización.
+
 Aden tiene **dos piezas** con hosting distinto:
 
 | Pieza | Qué es | Dónde va | Por qué |

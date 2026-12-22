@@ -18,6 +18,7 @@ export interface PersistenceService {
   topGuilds(limit: number): Promise<GuildRank[]>;
   /** Etapa 21: cuentas (auth). */
   loadAccount(name: string): Promise<AccountRecord | null>;
+  /** Insert-only registration; rejects existing names and failed writes. */
   saveAccount(acct: AccountRecord): Promise<void>;
 }
 
@@ -80,6 +81,7 @@ export class InMemoryPersistence implements PersistenceService {
   }
 
   async saveAccount(acct: AccountRecord): Promise<void> {
+    if (this.accounts.has(acct.name)) throw new Error('Ese nombre ya está en uso. Usá «Entrar».');
     this.accounts.set(acct.name, { ...acct });
   }
 }

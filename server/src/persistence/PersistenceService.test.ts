@@ -4,6 +4,15 @@ import type { CharacterSave } from "./CharacterSave.js";
 import { emptyProgress } from "./CharacterSave.js";
 
 describe("InMemoryPersistence", () => {
+  it('only registers a name once, preserving the first credentials during competing registrations', async () => {
+    const persistence = new InMemoryPersistence();
+    const first = { name: 'SharedName', passwordHash: 'first-hash', passwordSalt: 'first-salt' };
+    const second = { name: 'SharedName', passwordHash: 'second-hash', passwordSalt: 'second-salt' };
+    const results = await Promise.allSettled([persistence.saveAccount(first), persistence.saveAccount(second)]);
+    expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected']);
+    expect(await persistence.loadAccount('SharedName')).toEqual(first);
+  });
+
   it("save luego load devuelve los datos guardados", async () => {
     const persistence = new InMemoryPersistence();
     const data: CharacterSave = {

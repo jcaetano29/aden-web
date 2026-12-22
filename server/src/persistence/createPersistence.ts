@@ -2,8 +2,13 @@ import { InMemoryPersistence, type PersistenceService } from "./PersistenceServi
 import { SupabasePersistence } from "./SupabasePersistence.js";
 
 export function createPersistence(env: NodeJS.ProcessEnv = process.env): PersistenceService {
-  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY) {
-    return new SupabasePersistence(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY);
+  const url = env.SUPABASE_URL?.trim();
+  const serviceKey = env.SUPABASE_SERVICE_KEY?.trim();
+  if (url && serviceKey) {
+    return new SupabasePersistence(url, serviceKey);
+  }
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Producción requiere SUPABASE_URL y SUPABASE_SERVICE_KEY; no se permite persistencia temporal.');
   }
 
   console.warn(

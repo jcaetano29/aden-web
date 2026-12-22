@@ -20,8 +20,7 @@ export class SupabasePersistence implements PersistenceService {
       .maybeSingle();
 
     if (error) {
-      console.error("[aden] SupabasePersistence.load error:", error.message);
-      return null;
+      throw new Error('No se pudo cargar el personaje. Intentá de nuevo en unos momentos.');
     }
 
     if (!data) {
@@ -129,16 +128,18 @@ export class SupabasePersistence implements PersistenceService {
       .select("name,password_hash,password_salt")
       .eq("name", name)
       .maybeSingle();
-    if (error) { console.error("[aden] SupabasePersistence.loadAccount error:", error.message); return null; }
+    if (error) throw new Error('No se pudo verificar la cuenta. Intentá de nuevo en unos momentos.');
     if (!data) return null;
     return { name: data.name, passwordHash: data.password_hash ?? "", passwordSalt: data.password_salt ?? "" };
   }
 
   async saveAccount(acct: AccountRecord): Promise<void> {
-    const { error } = await this.client.from("accounts").upsert(
+    // The unique name constraint decides concurrent registrations atomically.
+    // Upsert would replace the winner's password after a stale existence check.
+    const { error } = await this.client.from("accounts").insert(
       { name: acct.name, password_hash: acct.passwordHash, password_salt: acct.passwordSalt },
-      { onConflict: "name" },
     );
-    if (error) console.error("[aden] SupabasePersistence.saveAccount error:", error.message);
+    if (error?.code === '23505') throw new Error('Ese nombre ya está en uso. Usá «Entrar».');
+    if (error) throw new Error('No se pudo crear la cuenta. Intentá de nuevo en unos momentos.');
   }
 }

@@ -1845,13 +1845,16 @@ export class GameRoom extends Room<GameState> {
    * Etapa 21: autenticación. El nombre ES la cuenta. El cliente indica el `mode`:
    *  - "login": la cuenta DEBE existir y la contraseña coincidir → cargás tu personaje.
    *  - "create": el nombre NO debe estar tomado → registra la cuenta nueva.
-   * Sin `mode` (compat/tests): comportamiento tolerante (verifica si existe, registra
-   * si no). Devuelve truthy para permitir el join; lanzar rechaza con el mensaje.
+   * Fuera de producción, sin `mode` (compat/tests): verifica si existe, registra
+   * si no. Devuelve truthy para permitir el join; lanzar rechaza con el mensaje.
    */
   async onAuth(_client: Client, options: { name?: string; password?: string; className?: string; mode?: string; gender?: unknown; appearance?: unknown }) {
     const name = (options?.name ?? "").trim();
     const password = options?.password ?? "";
     const mode = options?.mode ?? "";
+    if (process.env.NODE_ENV === 'production' && mode !== 'login' && mode !== 'create') {
+      throw new Error('Elegí «Entrar» o «Crear personaje» para continuar.');
+    }
     if (name.length < 1 || name.length > 16) throw new Error("Nombre inválido (1-16 caracteres).");
     if (GameRoom.activeAccounts.has(name)) throw new Error('Esa cuenta ya está conectada o terminando de guardar.');
     if (mode !== 'login' && options.gender !== undefined && !isCharacterGender(options.gender)) {
